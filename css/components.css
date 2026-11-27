@@ -543,3 +543,5 @@ th.sortable[aria-sort="ascending"], th.sortable[aria-sort="descending"] { color:
 .received-methods { margin: 4px 0 10px; }
 .received-part + .received-part { margin-top: 4px; }   /* "Para onde foi": uma parte do pagamento por linha (SPECS 66) */
 .received-part.voided-part { text-decoration: line-through; opacity: .6; }
+.cleanup-note { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; color: var(--text-2); }   /* Produtos: limpeza dos criados por orçamento (SPECS 67) */
+.cleanup-list { margin: 8px 0 12px 18px; }

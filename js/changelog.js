@@ -1,6 +1,11 @@
 // "O que há de novo": lista de versões em linguagem simples, da mais nova para a mais antiga.
 // A cada versão aprovada, acrescente uma entrada AQUI (e em version.js, na tabela do CLAUDE.md e na etiqueta do Git).
 window.CHANGELOG = [
+  {version: '0.21.3', name: 'Orçamento sem mexer no cadastro', date: '27/11/2026', items: [
+    'Orçamento e ordem de serviço não cadastram mais o produto digitado que não está no cadastro (antes ele entrava com estoque 0 e aparecia em "estoque baixo"). Ele só é cadastrado se o orçamento virar venda.',
+    'No orçamento, o item que não está no cadastro mostra o aviso "Este item não está no cadastro", para você perceber se escreveu o nome diferente.',
+    'Produtos: aviso com "Ver e apagar" para os produtos que os orçamentos cadastraram sozinhos (estoque 0, nunca comprados nem vendidos). Pede backup antes de apagar.'
+  ]},
   {version: '0.21.2', name: 'Recebimentos agrupados', date: '05/11/2026', items: [
     'Financeiro → Recebimentos: um pagamento por linha. Quando o cliente paga um valor e o sistema divide entre parcelas (ex.: R$ 300 = R$ 99 numa parcela + R$ 201 em outra), aparece uma linha só com o valor pago e, na coluna "Para onde foi", quanto foi para cada parcela (e quanto disso foi multa e juros).',
     '"Desfazer" num pagamento dividido abre a lista das partes para você escolher qual desfazer.'

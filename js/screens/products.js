@@ -12,6 +12,31 @@
   const usedBy = product => data.sales.some(s => (s.items || []).some(i => itemOf(i, product)))
     || data.quotes.some(q => (q.items || []).some(i => itemOf(i, product)))
     || data.purchases.some(p => p.items.some(i => itemOf(i, product)));
+  // ---------- limpeza (SPECS 67) ----------
+  // Antes da correção, o orçamento cadastrava sozinho o item digitado que não existia (com estoque 0), e isso disparava "estoque baixo".
+  // Candidatos à limpeza: produto com estoque 0, que aparece em algum orçamento e NUNCA foi comprado nem vendido (nem tem foto no catálogo).
+  const fromQuotes = () => data.products.filter(p => p.type !== 'Serviço' && (Number(p.stock) || 0) === 0 && !p.toComplete
+    && !((p.catalog || {}).photos || []).length
+    && data.quotes.some(q => (q.items || []).some(i => itemOf(i, p)))
+    && !data.sales.some(s => (s.items || []).some(i => itemOf(i, p)) || (s.stockOut || []).some(o => o.name === p.name))
+    && !data.purchases.some(x => (x.items || []).some(i => itemOf(i, p))));
+  function cleanupWindow() {
+    const list = fromQuotes();
+    if (!list.length) return;
+    let backedUp = false;
+    openModal(`<h2>Produtos criados por orçamentos</h2><p>Antes da versão 0.21.3, o orçamento cadastrava sozinho, com <b>estoque 0</b>, o item digitado que não estava no cadastro. Por isso eles apareciam em "estoque baixo". Estes nunca foram comprados nem vendidos:</p><ul class="cleanup-list">${list.map(p => `<li>${esc(p.name)} <small class="muted">(custo ${money(p.cost)} · preço ${money(p.price)})</small></li>`).join('')}</ul><p class="muted">Os orçamentos não mudam: o item continua escrito neles. Se um orçamento desses virar venda, o produto é cadastrado de novo.</p><p><b>Antes de apagar,</b> baixe um backup: <button type="button" class="secondary" id="cleanup-backup">Baixar backup</button> <span id="cleanup-status" class="muted"></span></p><div class="actions"><button type="button" class="secondary" data-action="close-modal">Cancelar</button><button type="button" class="danger" id="cleanup-go" disabled>Apagar estes ${list.length}</button></div>`);
+    byId('cleanup-backup').onclick = () => { App.backup.exportBackup(); backedUp = true; byId('cleanup-status').textContent = 'Backup baixado ✓'; byId('cleanup-go').disabled = false; };
+    byId('cleanup-go').onclick = () => {
+      if (!backedUp) return;
+      const gone = new Set(fromQuotes());   // confere de novo na hora de apagar
+      for (let i = data.products.length - 1; i >= 0; i--) if (gone.has(data.products[i])) { App.catalog.forgetProduct(data.products[i]); data.products.splice(i, 1); }
+      save();
+      closeModal();
+      render();
+    };
+  }
+  App.ui.registerAction('cleanup-quote-products', cleanupWindow);
+
   // ---------- "A completar" (SPECS 48) ----------
   // Produto criado pelo "Colar pedido" fica "a completar" (toComplete) até ter preço de venda e 1 foto, ou até "Marcar como completo".
   const toComplete = () => data.products.filter(p => p.toComplete);
@@ -28,7 +53,7 @@
     if (view === 'groups' && !App.stock.groups().length) view = 'all';
     const catalogButton = App.catalog.enabled() ? '<button class="secondary" data-action="catalog-send">Mandar para o catálogo</button>' : '';
     const pills = [['all', 'Todos'], toComplete().length && ['todo', `A completar, ${toComplete().length}`], App.stock.groups().length && ['groups', `Grupos, ${App.stock.groups().length}`]].filter(Boolean);
-    byId('app').innerHTML = `<section class="panel"><div class="panel-head"><h2>Produtos e serviços</h2>${catalogButton ? `<div class="head-buttons">${catalogButton}<button class="primary" data-action="new-product">+ Novo item</button></div>` : '<button class="primary" data-action="new-product">+ Novo item</button>'}</div><div class="toolbar"><input id="item-search" placeholder="Buscar produto ou serviço..."></div>${pills.length > 1 ? `<div class="pill-filters" id="item-views" role="group" aria-label="Mostrar">${pills.map(([key, label]) => `<button type="button" class="filter-pill${view === key ? ' active' : ''}" data-item-view="${key}" aria-pressed="${view === key}">${label}</button>`).join('')}</div>` : ''}<div id="item-table"></div></section>`;
+    byId('app').innerHTML = `<section class="panel"><div class="panel-head"><h2>Produtos e serviços</h2>${catalogButton ? `<div class="head-buttons">${catalogButton}<button class="primary" data-action="new-product">+ Novo item</button></div>` : '<button class="primary" data-action="new-product">+ Novo item</button>'}</div><div class="toolbar"><input id="item-search" placeholder="Buscar produto ou serviço..."></div>${fromQuotes().length ? `<p class="cleanup-note">${fromQuotes().length === 1 ? '1 produto foi cadastrado' : `${fromQuotes().length} produtos foram cadastrados`} sozinho${fromQuotes().length === 1 ? '' : 's'} por orçamentos, com estoque 0, e nunca ${fromQuotes().length === 1 ? 'foi comprado nem vendido' : 'foram comprados nem vendidos'} (por isso o aviso de estoque baixo). <button type="button" class="secondary" data-action="cleanup-quote-products">Ver e apagar</button></p>` : ''}${pills.length > 1 ? `<div class="pill-filters" id="item-views" role="group" aria-label="Mostrar">${pills.map(([key, label]) => `<button type="button" class="filter-pill${view === key ? ' active' : ''}" data-item-view="${key}" aria-pressed="${view === key}">${label}</button>`).join('')}</div>` : ''}<div id="item-table"></div></section>`;
     if (byId('item-views')) byId('item-views').onclick = event => { const pill = event.target.closest('[data-item-view]'); if (pill) { view = pill.dataset.itemView; render(); } };
 
     const draw = () => {

@@ -144,7 +144,7 @@
       const pay = block.read(), f = form.elements;
       const clientName = App.clientApi.resolve(f.client.value);
       if (!clientName) { alert('Escolha um cliente da lista ou cadastre o cliente novo.'); return null; }
-      App.finance.ensureProducts(pay.items);   // produto digitado que ainda não existe é cadastrado
+      // (SPECS 67) o orçamento NÃO cadastra produto: o item novo fica só no orçamento e é cadastrado se ele virar venda
       const wanted = f.status.value;
       Object.assign(quote, {
         client: clientName, product: pay.items[0]?.name || '', date: f.date.value, validUntil: f.validUntil.value,
@@ -210,6 +210,7 @@
       const pay = result.pay;
       const extra = os ? {osId: quote.id, warranty: quote.os.warrantyDays > 0 ? SO().warrantyLabel(quote) : ''} : {};
       // a venda nasce HOJE (dia em que foi fechada), não na data do orçamento: a receita entra no mês certo e o carnê não nasce atrasado
+      App.finance.ensureProducts(pay.items);   // virou venda: agora sim o produto digitado que não existe é cadastrado (SPECS 67)
       const sale = App.saleBuilder.create({client: quote.client, date: today(), quoteId: quote.id, pay, ...extra});
       data.sales.push(sale);
       const receipts = sale.payments.map(payment => App.receipts.issue(sale, payment));

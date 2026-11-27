@@ -205,7 +205,9 @@
     function renderStock() {
       const f = new FormData(form);
       form.querySelectorAll('[data-stock-hint]').forEach(hint => {
-        const n = hint.dataset.stockHint, product = App.stock.productByName(f.get(productField(Number(n))));
+        const n = hint.dataset.stockHint, typed = String(f.get(productField(Number(n))) || '').trim(), product = App.stock.productByName(typed);
+        // orçamento/OS (SPECS 67): item que não está no cadastro só é cadastrado se o orçamento virar venda
+        if (!product && typed && form.id === 'quote-form') { hint.className = 'stock-hint'; hint.textContent = 'Este item não está no cadastro: será cadastrado se o orçamento virar venda.'; return; }
         if (!product || !App.stock.hasStock(product)) { hint.textContent = ''; hint.className = 'stock-hint'; return; }
         const stock = Number(product.stock) || 0, qty = Math.max(1, Math.round(num(f.get(`itemQty${n}`)) || 1));
         hint.className = `stock-hint${qty > stock ? ' negative' : ''}`;

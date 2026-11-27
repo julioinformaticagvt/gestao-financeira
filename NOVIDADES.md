@@ -1,5 +1,11 @@
 # Novidades
 
+## Versão 0.21.3 · Orçamento sem mexer no cadastro · 27/11/2026
+
+- Orçamento e ordem de serviço não cadastram mais o produto digitado que não está no cadastro (antes ele entrava com estoque 0 e aparecia em "estoque baixo"). Ele só é cadastrado se o orçamento virar venda.
+- No orçamento, o item que não está no cadastro mostra o aviso "Este item não está no cadastro", para você perceber se escreveu o nome diferente.
+- Produtos: aviso com "Ver e apagar" para os produtos que os orçamentos cadastraram sozinhos (estoque 0, nunca comprados nem vendidos). Pede backup antes de apagar.
+
 ## Versão 0.21.2 · Recebimentos agrupados · 05/11/2026
 
 - Financeiro → Recebimentos: um pagamento por linha. Quando o cliente paga um valor e o sistema divide entre parcelas (ex.: R$ 300 = R$ 99 numa parcela + R$ 201 em outra), aparece uma linha só com o valor pago e, na coluna "Para onde foi", quanto foi para cada parcela (e quanto disso foi multa e juros).
