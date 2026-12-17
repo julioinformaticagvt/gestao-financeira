@@ -1,6 +1,11 @@
 // "O que há de novo": lista de versões em linguagem simples, da mais nova para a mais antiga.
 // A cada versão aprovada, acrescente uma entrada AQUI (e em version.js, na tabela do CLAUDE.md e na etiqueta do Git).
 window.CHANGELOG = [
+  {version: '0.21.6', name: 'Extrato sem páginas em branco', date: '17/12/2026', items: [
+    'Extrato em PDF: a caixa "Atenção: parcela em atraso" não pula mais para outra página deixando páginas em branco; ela continua na página seguinte, sem cortar uma parcela no meio.',
+    'Na conta da parcela atrasada aparece "Multa e juros já pagos" quando o cliente já pagou parte, e a conta fecha com o "Valor atualizado hoje".',
+    'Porcentagens com vírgula (1,5%) no extrato e no recibo.'
+  ]},
   {version: '0.21.5', name: 'Venda avulsa mais simples', date: '17/12/2026', items: [
     'Venda avulsa mais simples: cliente, o que foi vendido, data, valor total e as parcelas. Duas caixas em branco, "Em quantas parcelas foi vendida" e "Quantas parcelas faltam": você preenche a que souber e o sistema calcula a outra (as duas em branco = 1 parcela).',
     'Venda antiga: "Pagamentos que o cliente já fez" (data e valor), inclusive o do dia da venda. Com "em quantas foi vendida", cada pagamento abate a parcela mais antiga, primeiro a multa e os juros dela, e a prévia mostra quantas parcelas faltam.',

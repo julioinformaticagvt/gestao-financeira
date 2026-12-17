@@ -1,5 +1,11 @@
 # Novidades
 
+## Versão 0.21.6 · Extrato sem páginas em branco · 17/12/2026
+
+- Extrato em PDF: a caixa "Atenção: parcela em atraso" não pula mais para outra página deixando páginas em branco; ela continua na página seguinte, sem cortar uma parcela no meio.
+- Na conta da parcela atrasada aparece "Multa e juros já pagos" quando o cliente já pagou parte, e a conta fecha com o "Valor atualizado hoje".
+- Porcentagens com vírgula (1,5%) no extrato e no recibo.
+
 ## Versão 0.21.5 · Venda avulsa mais simples · 17/12/2026
 
 - Venda avulsa mais simples: cliente, o que foi vendido, data, valor total e as parcelas. Duas caixas em branco, "Em quantas parcelas foi vendida" e "Quantas parcelas faltam": você preenche a que souber e o sistema calcula a outra (as duas em branco = 1 parcela).

@@ -89,8 +89,11 @@
   body.printing-doc .doc, body.printing-doc .doc * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html.printing-doc { background: #fff; }
   body.printing-doc .doc-details { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-  body.printing-doc .doc-sec, body.printing-doc .doc-block, body.printing-doc .doc-row, body.printing-doc .doc-alert, body.printing-doc .doc-table tr { break-inside: avoid; }
-  body.printing-doc .doc-sec h4 { break-after: avoid; }
+  /* SPECS 70: só as peças pequenas não se partem (uma parcela, uma linha). Seções e a caixa de atraso podem continuar na página
+     seguinte; antes, a caixa inteira "pulava" de página e deixava páginas em branco. */
+  body.printing-doc .doc-block, body.printing-doc .doc-row, body.printing-doc .doc-late-item, body.printing-doc .doc-table tr { break-inside: avoid; }
+  body.printing-doc .doc-alert { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  body.printing-doc .doc-sec h4, body.printing-doc .doc-alert-title { break-after: avoid; }
 }
 .doc-allpaid { color: #1d7a46; font-weight: 600; font-size: 16px; margin: 6px 0 26px !important; }
 

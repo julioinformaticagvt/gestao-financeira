@@ -163,13 +163,16 @@
     return section('Próximos vencimentos', rows + more + total);
   }
 
+  const pct = value => String(value).replace(".", ",");   // 1.5 -> "1,5" (porcentagem do jeito brasileiro)
   // Caixa vermelha de atraso. withCalc = true no extrato (mostra o cálculo do dia); false no recibo (só avisa).
   function lateBox(late, purchases, withCalc) {
     if (!late.length) return '';
     const one = l => {
       const head = `<div class="doc-row"><strong>Venceu em ${dateLabel(l.due)}</strong>${pill(numberOf(purchases, l.saleId), l.saleDate)}<span class="doc-muted">parcela ${l.installment} de ${l.of}${withCalc ? ` · ${plural(l.days, 'dia', 'dias')} de atraso` : ''}</span>${what(purchases, l.saleId)}</div>`;
-      if (!withCalc) return `${head}<p class="doc-bad doc-strong">${money(l.value)} · ${plural(l.days, 'dia', 'dias')} de atraso</p>`;
-      return `${head}<table class="doc-calc"><tr><td>Valor da parcela</td><td>${money(l.value)}</td></tr><tr><td>Multa de ${l.rule.fine}%</td><td>${money(l.fine)}</td></tr><tr><td>Juros de ${l.rule.interest}% ao mês (${plural(l.days, 'dia', 'dias')})</td><td>${money(l.interest)}</td></tr><tr class="doc-bad doc-strong"><td>Valor atualizado hoje</td><td>${money(l.updated)}</td></tr></table>`;
+      if (!withCalc) return `<div class="doc-late-item">${head}<p class="doc-bad doc-strong">${money(l.value)} · ${plural(l.days, 'dia', 'dias')} de atraso</p></div>`;
+      // multa e juros que o cliente já pagou nesta parcela (SPECS 70): sem esta linha a conta não fechava (parcela + multa + juros ≠ atualizado)
+      const paidCharges = Math.round((Number(l.value) + Number(l.fine) + Number(l.interest) - Number(l.updated)) * 100) / 100;
+      return `<div class="doc-late-item">${head}<table class="doc-calc"><tr><td>Valor da parcela</td><td>${money(l.value)}</td></tr><tr><td>Multa de ${pct(l.rule.fine)}%</td><td>${money(l.fine)}</td></tr><tr><td>Juros de ${pct(l.rule.interest)}% ao mês (${plural(l.days, 'dia', 'dias')})</td><td>${money(l.interest)}</td></tr>${paidCharges > 0.004 ? `<tr><td>Multa e juros já pagos</td><td>− ${money(paidCharges)}</td></tr>` : ''}<tr class="doc-bad doc-strong"><td>Valor atualizado hoje</td><td>${money(l.updated)}</td></tr></table></div>`;
     };
     return section(withCalc ? 'Em atraso' : 'Ainda em atraso', `<div class="doc-alert"><p class="doc-alert-title">ATENÇÃO: PARCELA EM ATRASO</p>${late.map(one).join('')}${withCalc ? '' : '<p class="doc-muted">Multa e juros serão calculados na data do pagamento.</p>'}</div>`);
   }
@@ -210,7 +213,7 @@
       if (l.daysLate > 0) {
         const rows = [`<tr><td>Valor da parcela</td><td>${money(l.value)}</td></tr>`];
         if (l.waived) rows.push('<tr><td>Multa e juros</td><td class="doc-ok">Dispensados</td></tr>');
-        else if (l.breakdown) rows.push(`<tr><td>Multa de ${l.rule.fine}%</td><td>${money(l.fine)}</td></tr>`, `<tr><td>Juros de ${l.rule.interest}% ao mês (${plural(l.daysLate, 'dia', 'dias')})</td><td>${money(l.interest)}</td></tr>`);
+        else if (l.breakdown) rows.push(`<tr><td>Multa de ${pct(l.rule.fine)}%</td><td>${money(l.fine)}</td></tr>`, `<tr><td>Juros de ${pct(l.rule.interest)}% ao mês (${plural(l.daysLate, 'dia', 'dias')})</td><td>${money(l.interest)}</td></tr>`);
         else if (l.charges > 0) rows.push(`<tr><td>Multa e juros pagos</td><td>${money(l.charges)}</td></tr>`);
         calc = `<table class="doc-calc">${rows.join('')}</table>`;
       }
