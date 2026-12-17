@@ -1,6 +1,12 @@
 // "O que há de novo": lista de versões em linguagem simples, da mais nova para a mais antiga.
 // A cada versão aprovada, acrescente uma entrada AQUI (e em version.js, na tabela do CLAUDE.md e na etiqueta do Git).
 window.CHANGELOG = [
+  {version: '0.21.5', name: 'Venda avulsa mais simples', date: '17/12/2026', items: [
+    'Venda avulsa mais simples: cliente, o que foi vendido, data, valor total e as parcelas. Duas caixas em branco, "Em quantas parcelas foi vendida" e "Quantas parcelas faltam": você preenche a que souber e o sistema calcula a outra (as duas em branco = 1 parcela).',
+    'Venda antiga: "Pagamentos que o cliente já fez" (data e valor), inclusive o do dia da venda. Com "em quantas foi vendida", cada pagamento abate a parcela mais antiga, primeiro a multa e os juros dela, e a prévia mostra quantas parcelas faltam.',
+    'Saíram "Entrada", "Forma da entrada", "Data do pagamento", "Valor recebido depois" e "Distribuir por mês". Na venda de hoje fica só "Pago agora" (com recibo).',
+    'As parcelas vencem todo mês no mesmo dia da 1ª (que já vem 1 mês depois da venda). Corrigida a caixa "Valor recebido depois" que aparecia repetida.'
+  ]},
   {version: '0.21.4', name: 'Parcelas desde a venda', date: '17/12/2026', items: [
     'Venda avulsa de antes de hoje em mais de 1 parcela: o sistema divide o total em parcelas iguais desde a venda ("Parcelas (no total)" e "1ª parcela vence em"), e os pagamentos que o cliente já fez abatem as parcelas mais antigas, pagando primeiro a multa e os juros da parcela atrasada (de Regras de cobrança).',
     'Prévia "Como as parcelas ficaram": cada parcela com o que foi pago (e quanto disso foi multa e juros) e a situação de hoje: paga, em dia ou atrasada com os juros de hoje.',
