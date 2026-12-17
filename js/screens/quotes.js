@@ -230,8 +230,8 @@
   App.quotes = {reopen: prefill => current && openQuote(current.quote, current.convert, prefill)};   // usado pelo cadastro rápido
   App.ui.registerScreen('quotes', render);
   App.ui.registerAction('quote-pdf', element => { const quote = findQuote(element); if (quote) App.documents.showQuote(quote); });
-  App.ui.registerAction('new-quote', () => openQuote(newQuote()));
-  App.ui.registerAction('new-os', () => openQuote(SO().newOs()));
+  App.ui.registerAction('new-quote', element => openQuote({...newQuote(), client: element.dataset.client || ''}));   // da tela do cliente já vem com ele (SPECS 71)
+  App.ui.registerAction('new-os', element => openQuote({...SO().newOs(), client: element.dataset.client || ''}));
   App.ui.registerAction('edit-quote', element => { const quote = findQuote(element); if (quote) { quote.existing = true; openQuote(quote, false); } });
   App.ui.registerAction('convert-quote', element => { const quote = findQuote(element); if (quote) { if (isOs(quote)) quote.existing = true; openQuote(quote, true); } });
   App.ui.registerAction('os-advance', element => {

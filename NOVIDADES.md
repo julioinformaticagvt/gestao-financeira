@@ -1,5 +1,12 @@
 # Novidades
 
+## Versão 0.21.7 · Refazer recebimento · 17/12/2026
+
+- Botão "Refazer" nos recebimentos desfeitos (Financeiro → Recebimentos, Histórico do cliente e tela do cliente): o pagamento volta exatamente como era, e o recibo volta a valer.
+- "Refazer todos deste mês" em Recebimentos, com confirmação mostrando quantos são e o total.
+- O "Refazer" não deixa pagar a mais: se a parcela já foi paga de novo, ele avisa e não muda nada.
+- Tela do cliente: lista "Recebimentos" com Desfazer e Refazer, e botões "Registrar pagamento", "Novo orçamento" e "Nova OS" já com o cliente escolhido.
+
 ## Versão 0.21.6 · Extrato sem páginas em branco · 17/12/2026
 
 - Extrato em PDF: a caixa "Atenção: parcela em atraso" não pula mais para outra página deixando páginas em branco; ela continua na página seguinte, sem cortar uma parcela no meio.

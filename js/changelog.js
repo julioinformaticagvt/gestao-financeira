@@ -1,6 +1,12 @@
 // "O que há de novo": lista de versões em linguagem simples, da mais nova para a mais antiga.
 // A cada versão aprovada, acrescente uma entrada AQUI (e em version.js, na tabela do CLAUDE.md e na etiqueta do Git).
 window.CHANGELOG = [
+  {version: '0.21.7', name: 'Refazer recebimento', date: '17/12/2026', items: [
+    'Botão "Refazer" nos recebimentos desfeitos (Financeiro → Recebimentos, Histórico do cliente e tela do cliente): o pagamento volta exatamente como era, e o recibo volta a valer.',
+    '"Refazer todos deste mês" em Recebimentos, com confirmação mostrando quantos são e o total.',
+    'O "Refazer" não deixa pagar a mais: se a parcela já foi paga de novo, ele avisa e não muda nada.',
+    'Tela do cliente: lista "Recebimentos" com Desfazer e Refazer, e botões "Registrar pagamento", "Novo orçamento" e "Nova OS" já com o cliente escolhido.'
+  ]},
   {version: '0.21.6', name: 'Extrato sem páginas em branco', date: '17/12/2026', items: [
     'Extrato em PDF: a caixa "Atenção: parcela em atraso" não pula mais para outra página deixando páginas em branco; ela continua na página seguinte, sem cortar uma parcela no meio.',
     'Na conta da parcela atrasada aparece "Multa e juros já pagos" quando o cliente já pagou parte, e a conta fecha com o "Valor atualizado hoje".',

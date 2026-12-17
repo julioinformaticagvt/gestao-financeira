@@ -120,7 +120,10 @@
     payment.voided = true;
     payment.voidedAt = today();
     // a dispensa de multa e juros dada neste pagamento volta junto (a parcela volta ao estado anterior)
-    if (payment.dispensed && !sale.payments.some(p => p !== payment && !p.voided && p.installment === payment.installment && p.dispensed) && sale.waivers) delete sale.waivers[payment.installment];
+    if (payment.dispensed && !sale.payments.some(p => p !== payment && !p.voided && p.installment === payment.installment && p.dispensed) && sale.waivers) {
+      if (sale.waivers[payment.installment]) payment.undoneWaiver = sale.waivers[payment.installment];   // guardada para o "Refazer" (SPECS 71)
+      delete sale.waivers[payment.installment];
+    }
     recalcSale(sale);
     const receipt = App.receipts.cancelFor(payment);
     save();
@@ -131,7 +134,7 @@
       openModal(`<h2>Recibo nº ${App.receipts.pad(receipt.number)} cancelado</h2><p>Esse recibo também cobria ${others.length === 1 ? 'outro pagamento, que continua valendo' : `outros ${others.length} pagamentos, que continuam valendo`}. Quer emitir um <b>recibo novo</b> (com número novo) só com ${others.length === 1 ? 'ele' : 'eles'}?</p><div class="actions"><button type="button" class="secondary" data-action="installment-history" data-sale="${saleId}" data-installment="${number}">Agora não</button><button type="button" class="primary" data-action="reissue-receipt" data-number="${receipt.number}">Emitir recibo novo</button></div>`);
       return;
     }
-    if (App.ui.current === 'received') { closeModal(); return; }   // desfeito pela lista "Recebimentos": fica na lista (SPECS 64)
+    if (App.ui.current === "received" || App.ui.current === "client") { closeModal(); return; }   // desfeito pela lista "Recebimentos" ou pela tela do cliente: fica nela (SPECS 64 e 71)
     installmentHistory(saleId, number);
   }
 
@@ -240,5 +243,80 @@
   App.ui.registerAction('undo-payment', element => undoConfirm(element.dataset.sale, Number(element.dataset.paymentIndex), installmentOf(element)));
   App.ui.registerAction('undo-confirm', element => undo(element.dataset.sale, Number(element.dataset.paymentIndex), installmentOf(element)));
 
-  App.payments = {paymentForm, installmentHistory, visitWindow};
+  // ---------- refazer (SPECS 71): o pagamento desfeito volta exatamente como era ----------
+  // parts = [{sale, payment}] (os pedaços desfeitos de um mesmo recebimento, ou de vários).
+  // Trava: se, com eles de volta, alguma parcela (ou a venda) ficaria paga a mais, nada muda e volta o motivo.
+  function redoProblem(parts) {
+    const was = parts.map(p => p.payment.voided);
+    parts.forEach(p => { delete p.payment.voided; });
+    let problem = '';
+    [...new Set(parts.map(p => p.sale))].forEach(sale => {
+      if (problem) return;
+      const pays = App.finance.activePayments(sale), principal = App.finance.principalOf;
+      const paid = pays.reduce((total, p) => total + principal(p), 0) + (Number(sale.priorPaid) || 0);
+      if (paid > Number(sale.total) + 0.004) { problem = `A venda ${sale.id} já foi paga de novo depois (ficaria paga a mais).`; return; }
+      if (sale.installments > 1) {
+        const by = pays.reduce((all, p) => { if (p.installment) all[p.installment] = (all[p.installment] || 0) + principal(p); return all; }, {});
+        const bad = installmentsFor(sale).find(i => (by[i.number] || 0) > i.value + 0.004);
+        if (bad) problem = `A parcela ${bad.number} da venda ${sale.id} já foi paga de novo depois (ficaria paga a mais).`;
+      }
+    });
+    parts.forEach((p, i) => { p.payment.voided = was[i]; });
+    return problem;
+  }
+
+  // O recibo antigo volta a valer se TODOS os pagamentos dele estão valendo de novo e ainda apontam para ele;
+  // senão, os que voltaram ganham um recibo novo (um por cliente + dia).
+  function receiptsAfterRedo(parts) {
+    const paymentAt = ref => { const sale = data.sales.find(s => s.id === ref.saleId); return sale && sale.status !== 'Cancelada' ? sale.payments[ref.index] : null; };
+    const revived = [], fresh = [];
+    [...new Set(parts.map(p => p.payment.receipt).filter(Boolean))].forEach(number => {
+      const receipt = App.receipts.find(number);
+      const mine = parts.filter(p => p.payment.receipt === number);
+      const pointing = data.sales.filter(s => s.status !== 'Cancelada').flatMap(s => (s.payments || []).filter(p => p.receipt === number));
+      const lines = receipt && receipt.lines ? receipt.lines.filter(l => l.ref) : [];
+      const whole = receipt && pointing.every(p => !p.voided) && lines.every(l => { const p = paymentAt(l.ref); return p && !p.voided && p.receipt === number; });
+      if (whole) { if (receipt.canceled) { receipt.canceled = false; revived.push(number); } }
+      else mine.forEach(p => { delete p.payment.receipt; fresh.push(p); });
+    });
+    const groups = fresh.reduce((all, p) => { const key = `${p.sale.client}|${p.payment.date}`; (all[key] ||= []).push(p); return all; }, {});
+    const issued = Object.values(groups).flatMap(entries => App.receipts.issueVisit(entries).map(r => r.number));
+    return {revived, issued};
+  }
+
+  function redo(parts) {
+    parts = parts.filter(p => p.payment.voided && p.sale.status !== 'Cancelada');
+    if (!parts.length) return {count: 0};
+    const problem = redoProblem(parts);
+    if (problem) return {problem};
+    let lostWaiver = false;
+    parts.forEach(({sale, payment}) => {
+      delete payment.voided; delete payment.voidedAt;
+      if (payment.undoneWaiver) { sale.waivers = sale.waivers || {}; sale.waivers[payment.installment] = payment.undoneWaiver; delete payment.undoneWaiver; }
+      else if (payment.dispensed && !(sale.waivers || {})[payment.installment]) lostWaiver = true;   // desfeito antes desta versão: a dispensa não foi guardada
+    });
+    [...new Set(parts.map(p => p.sale))].forEach(recalcSale);
+    const receipts = receiptsAfterRedo(parts);
+    save();
+    return {count: parts.length, amount: round2(parts.reduce((t, p) => t + Number(p.payment.amount), 0)), lostWaiver, ...receipts};
+  }
+
+  // Janela de confirmação do "Refazer" (um recebimento ou "todos deste mês").
+  function redoConfirm(parts, title) {
+    parts = parts.filter(p => p.payment.voided && p.sale.status !== 'Cancelada');
+    if (!parts.length) return;
+    const amount = parts.reduce((t, p) => t + Number(p.payment.amount), 0);
+    const clients = new Set(parts.map(p => p.sale.client)).size;
+    const list = parts.slice().sort((a, b) => a.payment.date.localeCompare(b.payment.date)).map(p => `<tr><td>${dateLabel(p.payment.date)}</td><td>${esc(p.sale.client)}</td><td>${esc(p.sale.id)}${p.payment.installment ? ` / ${p.payment.installment}` : ''}</td><td>${money(p.payment.amount)}</td><td>${esc(p.payment.method || '-')}</td></tr>`).join('');
+    openModal(`<h2>${esc(title)}</h2><p>${parts.length === 1 ? 'Este pagamento volta exatamente como era' : `Estes <b>${parts.length}</b> pagamentos voltam exatamente como eram`} (mesma data, valor e forma)${clients > 1 ? `, de ${clients} clientes` : ''}: <b>${money(amount)}</b> no total. ${parts.length === 1 ? 'Volta' : 'Voltam'} a contar no caixa, no limite do MEI e no saldo das parcelas.</p><div class="table-wrap"><table><thead><tr><th>Data</th><th>Cliente</th><th>Venda / parcela</th><th>Valor</th><th>Forma</th></tr></thead><tbody>${list}</tbody></table></div><p class="negative" id="redo-error" hidden></p><div class="actions"><button type="button" class="secondary" data-action="close-modal">Cancelar</button><button type="button" class="primary" id="redo-ok">Refazer</button></div>`);
+    byId('redo-ok').onclick = () => {
+      const result = redo(parts);
+      if (result.problem) { const box = byId('redo-error'); box.textContent = `${result.problem} Nada foi mudado.`; box.hidden = false; return; }
+      go(App.ui.current);
+      const receipts = [...result.revived.map(n => `o recibo nº ${App.receipts.pad(n)} voltou a valer`), ...result.issued.map(n => `recibo novo nº ${App.receipts.pad(n)}`)];
+      openModal(`<h2>Pronto</h2><p>${result.count === 1 ? '1 pagamento voltou' : `${result.count} pagamentos voltaram`} (${money(result.amount)}).</p>${receipts.length ? `<p>${receipts.join('; ')}.</p><p>${[...result.revived, ...result.issued].map(n => `<button class="secondary" data-action="view-receipt" data-number="${n}">Recibo ${App.receipts.pad(n)}</button>`).join(' ')}</p>` : ''}${result.lostWaiver ? '<p class="muted">Algum desses pagamentos tinha dispensa de multa e juros, desfeita antes desta versão: a dispensa não voltou. Se quiser, dispense de novo na parcela.</p>' : ''}<div class="actions"><button type="button" class="primary" data-action="close-modal">OK</button></div>`);
+    };
+  }
+
+  App.payments = {paymentForm, installmentHistory, visitWindow, redo, redoConfirm};
 })();
