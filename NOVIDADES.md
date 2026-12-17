@@ -1,5 +1,11 @@
 # Novidades
 
+## Versão 0.21.8 · Refazer sem travar · 17/12/2026
+
+- "Refazer" não trava mais: se a parcela de antes já foi paga, o valor vai para as parcelas em aberto que vencem primeiro (multa e juros antes), com recibo novo; a janela mostra para onde foi cada parte.
+- "Refazer todos deste mês" refaz do mais antigo para o mais novo e lista só o que não tinha para onde ir.
+- Pagamento com data de antes da venda agora é aceito, com um aviso para confirmar (Receber, Registrar pagamento e Editar pagamento).
+
 ## Versão 0.21.7 · Refazer recebimento · 17/12/2026
 
 - Botão "Refazer" nos recebimentos desfeitos (Financeiro → Recebimentos, Histórico do cliente e tela do cliente): o pagamento volta exatamente como era, e o recibo volta a valer.

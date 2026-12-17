@@ -11,6 +11,8 @@
   const near = (a, b) => Math.abs(a - b) < 0.005;
   // Número da parcela escrito no botão (0 = entrada; sem número = 1).
   const installmentOf = element => { const n = Number(element.dataset.installment); return Number.isNaN(n) ? 1 : n; };
+  // Pagamento com data de antes da venda (SPECS 72): o Júlio às vezes lança depois um pagamento esquecido. Aceito, com aviso.
+  const confirmEarly = (date, sale) => confirm(`O pagamento é de ${dateLabel(date)}, antes da venda ${sale.id} (${dateLabel(sale.date)}).\n\nRegistrar mesmo assim?`);
 
   const findSale = id => data.sales.find(s => s.id === id);
   const findItem = (sale, number) => installmentsFor(sale).find(i => i.number === number) || {number, due: sale.due || sale.date, value: sale.total, balance: sale.balance};
@@ -50,9 +52,9 @@
       event.preventDefault();
       const amount = Number(f.amount.value), date = f.date.value, method = f.method.value;
       if (date > today()) return showError('A data do pagamento não pode ser no futuro.');
-      if (date < sale.date) return showError(`A data do pagamento não pode ser antes da venda (${dateLabel(sale.date)}).`);
       if (!(amount > 0)) return showError('Digite um valor maior que zero.');
       if (amount > current.due + 0.004) return showError(`O valor é maior que o saldo (${money(current.due)}).`);
+      if (date < sale.date && !confirmEarly(date, sale)) return;   // pagamento de antes da venda: aceito com aviso (SPECS 72)
       const charges = Math.min(amount, current.owed);                         // abate primeiro multa e juros
       const payment = {amount, date, method, installment: number, ...(charges > 0 ? {charges: round2(charges)} : {})};
       const rules = current.rules, standard = chargeRules(sale, number);
@@ -208,9 +210,9 @@
       const applied = round2(parts.reduce((total, p) => total + p.alloc, 0));
       if (!near(applied, amount)) return showError(`A divisão não bate: aplicado ${money(applied)} de ${money(amount)} recebidos.`);
       const early = parts.find(p => f.date.value < p.r.sale.date);
-      if (early) return showError(`A data do pagamento não pode ser antes da venda ${early.r.sale.id} (${dateLabel(early.r.sale.date)}).`);
       const over = parts.find(p => p.alloc > dueOf(p.r, p.waived) + 0.004);
       if (over) return showError(`O valor aplicado na ${over.r.sale.id} (parcela ${over.r.number}) é maior que o devido (${money(dueOf(over.r, over.waived))}).`);
+      if (early && !confirmEarly(f.date.value, early.r.sale)) return;   // pagamento de antes da venda: aceito com aviso (SPECS 72)
       const entries = parts.map(p => {
         const {r, alloc, waived} = p, charges = waived ? 0 : Math.min(alloc, r.owed);
         const payment = {amount: alloc, date: f.date.value, method: f.method.value, installment: r.number, ...(charges > 0 ? {charges: round2(charges)} : {})};
@@ -243,26 +245,51 @@
   App.ui.registerAction('undo-payment', element => undoConfirm(element.dataset.sale, Number(element.dataset.paymentIndex), installmentOf(element)));
   App.ui.registerAction('undo-confirm', element => undo(element.dataset.sale, Number(element.dataset.paymentIndex), installmentOf(element)));
 
-  // ---------- refazer (SPECS 71): o pagamento desfeito volta exatamente como era ----------
-  // parts = [{sale, payment}] (os pedaços desfeitos de um mesmo recebimento, ou de vários).
-  // Trava: se, com eles de volta, alguma parcela (ou a venda) ficaria paga a mais, nada muda e volta o motivo.
-  function redoProblem(parts) {
+  // ---------- refazer (SPECS 71 e 72) ----------
+  // O recebimento desfeito volta com a mesma data, valor e forma. Se as parcelas de antes ainda estão em aberto, volta IGUAL
+  // (mesmas parcelas, mesmo recibo). Se não (outra pessoa/outro pagamento já cobriu), o valor é redistribuído como no
+  // "Registrar pagamento": a parcela que vence primeiro leva primeiro (multa e juros antes), juntando todas as compras do cliente.
+  // Analogia: é devolver a nota ao caixa; se a gaveta de antes já está cheia, ela vai para a próxima gaveta da fila.
+  const TOLERANCE = 0.05;   // centavos de arredondamento da multa e juros não travam (SPECS 72)
+  const redoable = ({sale, payment}) => payment.voided && !payment.redoneAt && sale.status !== 'Cancelada';
+  // Os pedaços de um mesmo recebimento (igual à tela Recebimentos): mesmo recibo, ou mesmo cliente + dia + forma.
+  const redoKey = ({sale, payment}) => payment.receipt && data.settings.receiptMode !== 'each'
+    ? `r${payment.receipt}` : `c|${sale.clientId || sale.client}|${payment.date}|${payment.method || ''}`;
+
+  // true se, com estes pedaços de volta, alguma parcela (ou a venda) ficaria paga a mais.
+  function overpaid(parts) {
     const was = parts.map(p => p.payment.voided);
     parts.forEach(p => { delete p.payment.voided; });
-    let problem = '';
-    [...new Set(parts.map(p => p.sale))].forEach(sale => {
-      if (problem) return;
-      const pays = App.finance.activePayments(sale), principal = App.finance.principalOf;
-      const paid = pays.reduce((total, p) => total + principal(p), 0) + (Number(sale.priorPaid) || 0);
-      if (paid > Number(sale.total) + 0.004) { problem = `A venda ${sale.id} já foi paga de novo depois (ficaria paga a mais).`; return; }
-      if (sale.installments > 1) {
-        const by = pays.reduce((all, p) => { if (p.installment) all[p.installment] = (all[p.installment] || 0) + principal(p); return all; }, {});
-        const bad = installmentsFor(sale).find(i => (by[i.number] || 0) > i.value + 0.004);
-        if (bad) problem = `A parcela ${bad.number} da venda ${sale.id} já foi paga de novo depois (ficaria paga a mais).`;
-      }
+    const principal = App.finance.principalOf;
+    const over = [...new Set(parts.map(p => p.sale))].some(sale => {
+      const pays = App.finance.activePayments(sale);
+      if (pays.reduce((total, p) => total + principal(p), 0) + (Number(sale.priorPaid) || 0) > Number(sale.total) + TOLERANCE) return true;
+      if (sale.installments <= 1) return false;
+      const by = pays.reduce((all, p) => { if (p.installment) all[p.installment] = (all[p.installment] || 0) + principal(p); return all; }, {});
+      return installmentsFor(sale).some(i => (by[i.number] || 0) > i.value + TOLERANCE);
     });
     parts.forEach((p, i) => { p.payment.voided = was[i]; });
-    return problem;
+    return over;
+  }
+
+  // Divide o valor do recebimento entre as parcelas em aberto do cliente, na ordem do vencimento (SPECS 72).
+  function allocate(group) {
+    const first = group[0], date = first.payment.date, method = first.payment.method;
+    const mine = sale => (first.sale.clientId && sale.clientId === first.sale.clientId) || sale.client === first.sale.client;
+    let left = round2(group.reduce((total, p) => total + Number(p.payment.amount), 0));
+    const entries = [];
+    receivableItems().filter(i => mine(i.sale))
+      .sort((a, b) => a.due.localeCompare(b.due) || a.sale.date.localeCompare(b.sale.date) || a.sale.id.localeCompare(b.sale.id) || a.number - b.number)
+      .forEach(item => {
+        if (left <= 0.004) return;
+        const owed = item.due < date ? chargesFor(item.sale, item, date).owed : 0;
+        const apply = round2(Math.min(left, round2(item.balance + owed)));
+        if (!(apply > 0)) return;
+        const charges = round2(Math.min(apply, owed));
+        entries.push({sale: item.sale, payment: {amount: apply, date, method, installment: item.number, ...(charges > 0 ? {charges} : {})}});
+        left = round2(left - apply);
+      });
+    return {entries, left};
   }
 
   // O recibo antigo volta a valer se TODOS os pagamentos dele estão valendo de novo e ainda apontam para ele;
@@ -284,39 +311,56 @@
     return {revived, issued};
   }
 
+  // Refaz os recebimentos, do mais antigo para o mais novo (assim os primeiros abatem as parcelas que vencem primeiro).
   function redo(parts) {
-    parts = parts.filter(p => p.payment.voided && p.sale.status !== 'Cancelada');
-    if (!parts.length) return {count: 0};
-    const problem = redoProblem(parts);
-    if (problem) return {problem};
-    let lostWaiver = false;
-    parts.forEach(({sale, payment}) => {
-      delete payment.voided; delete payment.voidedAt;
-      if (payment.undoneWaiver) { sale.waivers = sale.waivers || {}; sale.waivers[payment.installment] = payment.undoneWaiver; delete payment.undoneWaiver; }
-      else if (payment.dispensed && !(sale.waivers || {})[payment.installment]) lostWaiver = true;   // desfeito antes desta versão: a dispensa não foi guardada
+    parts = parts.filter(redoable);
+    const byKey = parts.reduce((all, p) => { (all[redoKey(p)] ||= []).push(p); return all; }, {});
+    const groups = Object.values(byKey).sort((a, b) => a[0].payment.date.localeCompare(b[0].payment.date));
+    const result = {back: [], moved: [], skipped: [], revived: [], issued: [], lostWaiver: false};
+    groups.forEach(group => {
+      const amount = round2(group.reduce((total, p) => total + Number(p.payment.amount), 0));
+      const info = {date: group[0].payment.date, client: group[0].sale.client, amount};
+      if (!overpaid(group)) {   // as parcelas de antes ainda cabem: volta igual
+        group.forEach(({sale, payment}) => {
+          delete payment.voided; delete payment.voidedAt;
+          if (payment.undoneWaiver) { sale.waivers = sale.waivers || {}; sale.waivers[payment.installment] = payment.undoneWaiver; delete payment.undoneWaiver; }
+          else if (payment.dispensed && !(sale.waivers || {})[payment.installment]) result.lostWaiver = true;   // desfeito antes da 0.21.7: a dispensa não foi guardada
+        });
+        [...new Set(group.map(p => p.sale))].forEach(recalcSale);
+        const receipts = receiptsAfterRedo(group);
+        result.revived.push(...receipts.revived); result.issued.push(...receipts.issued);
+        result.back.push(info);
+        return;
+      }
+      const {entries, left} = allocate(group);   // redistribui pelas parcelas em aberto
+      if (left > TOLERANCE) { result.skipped.push({...info, reason: `nessa data o cliente devia só ${money(round2(amount - left))}`}); return; }
+      entries.forEach(e => { e.sale.payments.push(e.payment); recalcSale(e.sale); });
+      group.forEach(p => { p.payment.redoneAt = today(); });   // o desfeito fica riscado como "Refeito em outras parcelas"
+      result.issued.push(...App.receipts.issueVisit(entries).map(r => r.number));
+      result.moved.push({...info, to: entries.map(e => ({saleId: e.sale.id, installment: e.payment.installment, of: e.sale.installments, amount: e.payment.amount, early: info.date < e.sale.date}))});
     });
-    [...new Set(parts.map(p => p.sale))].forEach(recalcSale);
-    const receipts = receiptsAfterRedo(parts);
     save();
-    return {count: parts.length, amount: round2(parts.reduce((t, p) => t + Number(p.payment.amount), 0)), lostWaiver, ...receipts};
+    return result;
   }
 
-  // Janela de confirmação do "Refazer" (um recebimento ou "todos deste mês").
+  // Janela de confirmação do "Refazer" (um recebimento ou "todos deste mês") e, depois, para onde foi cada um.
   function redoConfirm(parts, title) {
-    parts = parts.filter(p => p.payment.voided && p.sale.status !== 'Cancelada');
+    parts = parts.filter(redoable);
     if (!parts.length) return;
     const amount = parts.reduce((t, p) => t + Number(p.payment.amount), 0);
     const clients = new Set(parts.map(p => p.sale.client)).size;
     const list = parts.slice().sort((a, b) => a.payment.date.localeCompare(b.payment.date)).map(p => `<tr><td>${dateLabel(p.payment.date)}</td><td>${esc(p.sale.client)}</td><td>${esc(p.sale.id)}${p.payment.installment ? ` / ${p.payment.installment}` : ''}</td><td>${money(p.payment.amount)}</td><td>${esc(p.payment.method || '-')}</td></tr>`).join('');
-    openModal(`<h2>${esc(title)}</h2><p>${parts.length === 1 ? 'Este pagamento volta exatamente como era' : `Estes <b>${parts.length}</b> pagamentos voltam exatamente como eram`} (mesma data, valor e forma)${clients > 1 ? `, de ${clients} clientes` : ''}: <b>${money(amount)}</b> no total. ${parts.length === 1 ? 'Volta' : 'Voltam'} a contar no caixa, no limite do MEI e no saldo das parcelas.</p><div class="table-wrap"><table><thead><tr><th>Data</th><th>Cliente</th><th>Venda / parcela</th><th>Valor</th><th>Forma</th></tr></thead><tbody>${list}</tbody></table></div><p class="negative" id="redo-error" hidden></p><div class="actions"><button type="button" class="secondary" data-action="close-modal">Cancelar</button><button type="button" class="primary" id="redo-ok">Refazer</button></div>`);
+    openModal(`<h2>${esc(title)}</h2><p>${parts.length === 1 ? 'Este pagamento volta' : `Estes <b>${parts.length}</b> pagamentos voltam`} com a mesma data, valor e forma${clients > 1 ? `, de ${clients} clientes` : ''}: <b>${money(amount)}</b> no total. Se a parcela de antes ainda estiver em aberto, volta igual; se ela já foi paga, o valor vai para as parcelas em aberto que vencem primeiro.</p><div class="table-wrap"><table><thead><tr><th>Data</th><th>Cliente</th><th>Era da venda / parcela</th><th>Valor</th><th>Forma</th></tr></thead><tbody>${list}</tbody></table></div><div class="actions"><button type="button" class="secondary" data-action="close-modal">Cancelar</button><button type="button" class="primary" id="redo-ok">Refazer</button></div>`);
     byId('redo-ok').onclick = () => {
-      const result = redo(parts);
-      if (result.problem) { const box = byId('redo-error'); box.textContent = `${result.problem} Nada foi mudado.`; box.hidden = false; return; }
+      const r = redo(parts);
       go(App.ui.current);
-      const receipts = [...result.revived.map(n => `o recibo nº ${App.receipts.pad(n)} voltou a valer`), ...result.issued.map(n => `recibo novo nº ${App.receipts.pad(n)}`)];
-      openModal(`<h2>Pronto</h2><p>${result.count === 1 ? '1 pagamento voltou' : `${result.count} pagamentos voltaram`} (${money(result.amount)}).</p>${receipts.length ? `<p>${receipts.join('; ')}.</p><p>${[...result.revived, ...result.issued].map(n => `<button class="secondary" data-action="view-receipt" data-number="${n}">Recibo ${App.receipts.pad(n)}</button>`).join(' ')}</p>` : ''}${result.lostWaiver ? '<p class="muted">Algum desses pagamentos tinha dispensa de multa e juros, desfeita antes desta versão: a dispensa não voltou. Se quiser, dispense de novo na parcela.</p>' : ''}<div class="actions"><button type="button" class="primary" data-action="close-modal">OK</button></div>`);
+      const head = i => `${dateLabel(i.date)} · ${esc(i.client)} · <b>${money(i.amount)}</b>`;
+      const where = t => `${esc(t.saleId)} ${t.of > 1 ? `parcela ${t.installment}` : ''}: ${money(t.amount)}${t.early ? ' <span class="badge warn">venda de depois desta data</span>' : ''}`;
+      const receipts = [...new Set([...r.revived, ...r.issued])];
+      openModal(`<h2>Pronto</h2>${r.back.length ? `<p>${r.back.length === 1 ? '1 recebimento voltou igual a antes' : `${r.back.length} recebimentos voltaram iguais a antes`}.</p>` : ''}${r.moved.length ? `<p><b>Foram para outras parcelas</b> (as de antes já estavam pagas):</p><ul>${r.moved.map(m => `<li>${head(m)} → ${m.to.map(where).join(' · ')}</li>`).join('')}</ul>` : ''}${r.skipped.length ? `<p class="negative"><b>Ficaram de fora</b> (nada mudou neles):</p><ul>${r.skipped.map(s => `<li>${head(s)}: ${esc(s.reason)}</li>`).join('')}</ul>` : ''}${r.revived.length ? `<p>${r.revived.map(n => `O recibo nº ${App.receipts.pad(n)} voltou a valer`).join('; ')}.</p>` : ''}${receipts.length ? `<p>${receipts.map(n => `<button class="secondary" data-action="view-receipt" data-number="${n}">Recibo ${App.receipts.pad(n)}</button>`).join(' ')}</p>` : ''}${r.lostWaiver ? '<p class="muted">Algum desses pagamentos tinha dispensa de multa e juros, desfeita antes da versão 0.21.7: a dispensa não voltou. Se quiser, dispense de novo na parcela.</p>' : ''}<p class="muted">Se não gostar de alguma divisão, é só "Desfazer" o recebimento novo.</p><div class="actions"><button type="button" class="primary" data-action="close-modal">OK</button></div>`);
     };
   }
 
-  App.payments = {paymentForm, installmentHistory, visitWindow, redo, redoConfirm};
+
+  App.payments = {paymentForm, installmentHistory, visitWindow, redo, redoConfirm, redoable};
 })();

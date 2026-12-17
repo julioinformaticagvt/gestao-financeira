@@ -1,6 +1,11 @@
 // "O que há de novo": lista de versões em linguagem simples, da mais nova para a mais antiga.
 // A cada versão aprovada, acrescente uma entrada AQUI (e em version.js, na tabela do CLAUDE.md e na etiqueta do Git).
 window.CHANGELOG = [
+  {version: '0.21.8', name: 'Refazer sem travar', date: '17/12/2026', items: [
+    '"Refazer" não trava mais: se a parcela de antes já foi paga, o valor vai para as parcelas em aberto que vencem primeiro (multa e juros antes), com recibo novo; a janela mostra para onde foi cada parte.',
+    '"Refazer todos deste mês" refaz do mais antigo para o mais novo e lista só o que não tinha para onde ir.',
+    'Pagamento com data de antes da venda agora é aceito, com um aviso para confirmar (Receber, Registrar pagamento e Editar pagamento).'
+  ]},
   {version: '0.21.7', name: 'Refazer recebimento', date: '17/12/2026', items: [
     'Botão "Refazer" nos recebimentos desfeitos (Financeiro → Recebimentos, Histórico do cliente e tela do cliente): o pagamento volta exatamente como era, e o recibo volta a valer.',
     '"Refazer todos deste mês" em Recebimentos, com confirmação mostrando quantos são e o total.',

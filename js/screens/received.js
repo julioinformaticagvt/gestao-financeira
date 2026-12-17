@@ -21,7 +21,7 @@
       .sort((a, b) => b.payment.date.localeCompare(a.payment.date) || b.sale.id.localeCompare(a.sale.id) || b.index - a.index);
   }
   const valid = ({sale, payment}) => !payment.voided && sale.status !== 'Cancelada';
-  const redoable = ({sale, payment}) => payment.voided && sale.status !== 'Cancelada';   // desfeito que pode voltar (SPECS 71)
+  const redoable = ({sale, payment}) => payment.voided && !payment.redoneAt && sale.status !== 'Cancelada';   // desfeito que pode voltar (SPECS 71); "redoneAt" = já refeito em outras parcelas (SPECS 72)
   // entrada de parcelado (carnê ou venda avulsa): não tem "Desfazer" (o valor sairia das Contas a receber), como na ficha do cliente
   const isEntry = ({sale, payment}) => payment.installment === 0 && (sale.installments > 1 || (sale.legacy && !sale.paidAtSale));
   function kindOf({sale, payment}) {
@@ -53,7 +53,7 @@
   function lineHtml(g, inClient = false) {
     const whole = g.ok.length === g.parts.length, none = !g.ok.length;
     const voidedPart = g.parts.find(p => !valid(p));
-    const status = whole ? 'Valendo' : none ? (voidedPart.sale.status === 'Cancelada' ? 'Venda cancelada' : `Desfeito em ${dateLabel(voidedPart.payment.voidedAt)}`) : 'Parte desfeita';
+    const status = whole ? 'Valendo' : none ? (voidedPart.sale.status === 'Cancelada' ? 'Venda cancelada' : voidedPart.payment.redoneAt ? `Refeito em outras parcelas (${dateLabel(voidedPart.payment.redoneAt)})` : `Desfeito em ${dateLabel(voidedPart.payment.voidedAt)}`) : g.parts.filter(p => !valid(p)).every(p => p.payment.redoneAt) ? 'Parte refeita em outras parcelas' : 'Parte desfeita';
     const where = g.parts.map(p => `<div class="received-part${valid(p) ? '' : ' voided-part'}">${partLabel(p)}: ${partValue(p)}</div>`).join('');
     const receipts = [...new Set(g.parts.map(p => p.payment.receipt).filter(Boolean))];
     const undo = none ? '' : g.ok.length === 1 ? undoButton(g.ok[0]) : `<button class="secondary" data-action="received-parts" data-key="${esc(g.key)}">Desfazer</button>`;
