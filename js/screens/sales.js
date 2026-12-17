@@ -15,7 +15,7 @@
       const status = (canceled ? '<span class="badge neutral">Cancelada</span>' : `<span class="badge ${sale.balance ? 'warn' : ''}">${sale.balance ? 'Em aberto' : 'Pago'}</span>`)
         + (sale.editedAt ? ` <span class="badge neutral" title="Editada em ${dateLabel(sale.editedAt)}">editada</span>` : '')
         + (sale.legacy ? (isOldAccount(sale) ? ' <span class="badge info" title="Venda feita antes do sistema">conta antiga</span>' : ' <span class="badge info" title="Venda sem produto cadastrado">avulsa</span>') : '');
-      const actions = canceled ? '' : `${sale.legacy && Number(sale.priorPaid) > 0 ? `<button class="secondary" data-action="prior-to-entry" data-sale="${esc(sale.id)}">Gerar recibo da entrada</button> ` : ''}${sale.legacy && (isOldAccount(sale) || Number(sale.priorPaid) > 0) ? `<button class="secondary" data-action="adjust-payments" data-sale="${esc(sale.id)}" title="Distribuir pelos meses o que foi recebido">Ajustar recebimentos</button> ` : ''}<button class="secondary" data-action="edit-sale" data-sale="${esc(sale.id)}">Editar</button> <button class="secondary" data-action="cancel-sale" data-sale="${esc(sale.id)}">Cancelar</button>`;
+      const actions = canceled ? '' : `${sale.legacy && Number(sale.priorPaid) > 0 ? `<button class="secondary" data-action="prior-to-entry" data-sale="${esc(sale.id)}">Gerar recibo da entrada</button> ` : ''}${sale.legacy && !sale.fromStart && (isOldAccount(sale) || Number(sale.priorPaid) > 0) ? `<button class="secondary" data-action="adjust-payments" data-sale="${esc(sale.id)}" title="Distribuir pelos meses o que foi recebido">Ajustar recebimentos</button> ` : ''}<button class="secondary" data-action="edit-sale" data-sale="${esc(sale.id)}">Editar</button> <button class="secondary" data-action="cancel-sale" data-sale="${esc(sale.id)}">Cancelar</button>`;
       return `<tr class="${canceled ? 'voided' : ''}"><td>${esc(sale.id)}${sale.osId ? `<br><small class="muted">Origem: ${esc(sale.osId)}</small>` : ""}</td><td>${esc(sale.client)}</td><td>${dateLabel(sale.date)}</td><td>${esc(sale.method || '-')}${sale.pricing && sale.pricing.noInterest && sale.pricing.installments > 1 ? '<br><small class="muted">sem juros</small>' : ''}</td><td>${money(sale.total)}</td><td class="positive">${money(sale.paid)}</td><td class="negative">${money(sale.balance)}</td><td>${status}</td><td>${actions}</td></tr>`;
     }).join('');
     byId('app').innerHTML = `<section class="panel"><div class="panel-head"><h2>Vendas realizadas</h2><div class="head-buttons"><button class="secondary" data-action="new-legacy">+ Venda avulsa</button><button class="primary" data-action="new-sale">+ Nova venda</button></div></div>${data.sales.length ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Cliente</th><th>Data</th><th>Forma</th><th>Total</th><th>Pago</th><th>Saldo</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : App.firstRun.emptyState({title: 'Você ainda não registrou vendas.', hint: 'Registre sua primeira venda.', action: 'new-sale', label: '+ Nova venda'})}</section>`;
@@ -251,7 +251,45 @@
     if (!(Number(rules.fine) || Number(rules.interest))) lines.push('<small>A multa e os juros estão em 0% em Financeiro → Regras de cobrança.</small>');
     return lines.join('<br>');
   }
-  const isOldAccount = sale => sale.launchedAt ? sale.date < sale.launchedAt : sale.method === 'Conta antiga';   // lançada depois da data da venda = conta antiga
+  // Parcelas desde a venda (SPECS 68): cada pagamento antigo, na ordem das datas, vai para a parcela mais antiga em aberto;
+  // se ela estava atrasada naquele dia, paga primeiro a multa e os juros dela (Regras de cobrança) e o resto abate a parcela;
+  // o que sobra passa para a próxima. Analogia: pagar as contas da gaveta começando pela de baixo (a mais velha).
+  // Devolve quanto sobrou sem parcela (> 0 = os pagamentos passam do que era devido).
+  function allocateOld(sale, rows, method) {
+    let over = 0;
+    rows.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(r => {
+      let left = round2(r.amount);
+      for (const item of App.finance.installmentsFor(sale)) {
+        if (left <= 0.004) break;
+        if (item.balance <= 0.004) continue;
+        const owed = App.finance.chargesFor(sale, item, r.date).owed;
+        const part = round2(Math.min(left, owed + item.balance)), charges = round2(Math.min(part, owed));
+        sale.payments.push({amount: part, date: r.date, method, installment: item.number, note: OLD_NOTE, ...(charges > 0 ? {charges} : {})});
+        left = round2(left - part);
+      }
+      over = round2(over + Math.max(0, left));
+    });
+    recalcSale(sale);
+    return over;
+  }
+  // "Como as parcelas ficaram" (prévia da venda avulsa parcelada desde a venda).
+  function spreadReport(sale) {
+    const rules = App.finance.chargeRules(sale, 1), pays = App.finance.activePayments(sale);
+    let left = 0, owedNow = 0;
+    const rows = App.finance.installmentsFor(sale).map(item => {
+      const mine = pays.filter(p => p.installment === item.number);
+      const paid = round2(mine.reduce((t, p) => t + Number(p.amount), 0)), charges = round2(mine.reduce((t, p) => t + Number(p.charges || 0), 0));
+      const ch = item.balance > 0.004 ? App.finance.chargesFor(sale, item, today()) : {owed: 0};
+      left += item.balance; owedNow += ch.owed;
+      const status = item.balance <= 0.004 ? 'paga'
+        : item.due >= today() ? (item.paid > 0.004 ? `em dia, falta ${money(item.balance)}` : 'em dia')
+        : `<span class="negative">atrasada: falta ${money(item.balance)}${ch.owed > 0.004 ? ` + ${money(ch.owed)} de multa e juros` : ''}</span>`;
+      return `<tr><td>${item.number}</td><td>${dateLabel(item.due)}</td><td>${money(item.value)}</td><td>${paid > 0 ? `${money(paid)}${charges > 0 ? ` <small class="muted">(${money(charges)} de multa e juros)</small>` : ''}` : '-'}</td><td>${status}</td></tr>`;
+    });
+    left = round2(left); owedNow = round2(owedNow);
+    return `<p><b>Como as parcelas ficaram</b> <small class="muted">(multa ${rules.fine}% · juros ${rules.interest}% ao mês, de Regras de cobrança)</small></p><div class="table-wrap"><table><thead><tr><th>Parcela</th><th>Vence</th><th>Valor</th><th>Pago</th><th>Hoje</th></tr></thead><tbody>${rows.join('')}</tbody></table></div><p><b>Hoje falta ${money(left)}${owedNow > 0.004 ? ` + ${money(owedNow)} de multa e juros = ${money(round2(left + owedNow))}` : ''}.</b></p>`;
+  }
+  const isOldAccount = sale =>sale.launchedAt ? sale.date < sale.launchedAt : sale.method === 'Conta antiga';   // lançada depois da data da venda = conta antiga
   // Combo da venda avulsa: o total dividido pela quantidade de cada item (em centavos; o que sobra vai para o 1º item).
   function splitLegacy(lines, type, total) {
     const units = lines.reduce((sum, l) => sum + l.qty, 0), cents = Math.round(total * 100);
@@ -264,19 +302,32 @@
     const thisMonth = App.finance.monthDay(today().slice(0, 7), Number(data.settings.dueDay) || 12);
     const next = thisMonth > today() ? thisMonth : App.finance.monthDay(App.format.shiftMonth(today().slice(0, 7), 1), Number(data.settings.dueDay) || 12);   // próximo dia de vencimento padrão
     const methods = App.finance.PAY_METHODS.map(m => `<option>${m}</option>`).join('');
-    openModal(`<h2>Venda avulsa</h2><p class="muted">Venda sem cadastrar produto: item usado, peça única ou conta antiga. Não mexe no estoque.</p><form id="legacy-form" class="form-grid"><div class="field full"><label>Cliente *</label><input name="client" list="legacy-clients" value="${esc(clientName || '')}" autocomplete="off" required><datalist id="legacy-clients">${clientOptions}</datalist></div><div class="field full"><label class="inline-check"><input type="checkbox" name="combo"> <b>Combo (vários itens, preço fechado)</b></label></div><div class="field full" data-single><label>O que foi vendido *</label><input name="what" required autocomplete="off" placeholder="Ex.: Monitor 24 polegadas usado"></div><div class="field full" data-combo-list hidden><label>Itens do combo * <small>um por linha; "2x" na frente para quantidade</small></label><textarea name="comboItems" rows="4" maxlength="1000" placeholder="2x Memória RAM 8 GB&#10;Gabinete gamer&#10;Placa de vídeo"></textarea></div><div class="field"><label>Tipo</label><select name="type"><option>Produto</option><option>Serviço</option></select></div><div class="field"><label>Data da venda *</label><input name="date" type="date" value="${today()}" max="${today()}" required></div><div class="field"><label>Valor total da venda *</label><input name="price" type="number" min="0" step="0.01" required></div><div class="field"><label>Entrada / valor pago <small>gera recibo</small></label><input name="entry" type="number" min="0" step="0.01" value="0"></div><div class="field" data-entry-method><label>Forma da entrada</label><select name="method">${methods}</select></div><div class="field" data-pay-date hidden><label>Data do pagamento <small>mês em que o dinheiro conta</small></label><input name="payDate" type="date" max="${today()}"></div><div class="field full" data-later hidden><label>Recebido depois da entrada <small>pagamentos antigos, sem recibo; cada um conta no mês dele</small></label><div class="later-head"><input name="laterTotal" type="number" min="0" step="0.01" placeholder="Valor recebido depois" aria-label="Valor recebido depois"><select name="laterMethod" aria-label="Forma">${methods}</select><button type="button" class="secondary" id="later-spread">Distribuir por mês</button></div><div id="later-rows" class="later-rows"></div><p class="later-foot"><button type="button" class="secondary" id="later-add">+ Adicionar pagamento</button> <span class="muted" id="later-sum"></span></p></div><div class="field" data-rest><label>Parcelas que faltam</label><input name="count" type="number" min="1" max="24" step="1" value="1"></div><div class="field" data-rest><label id="legacy-due-label">Vence a próxima *</label><input name="firstDue" type="date" value="${next}"></div><p class="muted field full" id="legacy-preview"></p><p class="negative field full" id="legacy-error" hidden></p><div class="actions field full"><button type="button" class="secondary" data-action="close-modal">Cancelar</button><button class="primary">Salvar venda</button></div></form>`);
+    openModal(`<h2>Venda avulsa</h2><p class="muted">Venda sem cadastrar produto: item usado, peça única ou conta antiga. Não mexe no estoque.</p><form id="legacy-form" class="form-grid"><div class="field full"><label>Cliente *</label><input name="client" list="legacy-clients" value="${esc(clientName || '')}" autocomplete="off" required><datalist id="legacy-clients">${clientOptions}</datalist></div><div class="field full"><label class="inline-check"><input type="checkbox" name="combo"> <b>Combo (vários itens, preço fechado)</b></label></div><div class="field full" data-single><label>O que foi vendido *</label><input name="what" required autocomplete="off" placeholder="Ex.: Monitor 24 polegadas usado"></div><div class="field full" data-combo-list hidden><label>Itens do combo * <small>um por linha; "2x" na frente para quantidade</small></label><textarea name="comboItems" rows="4" maxlength="1000" placeholder="2x Memória RAM 8 GB&#10;Gabinete gamer&#10;Placa de vídeo"></textarea></div><div class="field"><label>Tipo</label><select name="type"><option>Produto</option><option>Serviço</option></select></div><div class="field"><label>Data da venda *</label><input name="date" type="date" value="${today()}" max="${today()}" required></div><div class="field"><label>Valor total da venda *</label><input name="price" type="number" min="0" step="0.01" required></div><div class="field"><label>Entrada / valor pago <small>gera recibo</small></label><input name="entry" type="number" min="0" step="0.01" value="0"></div><div class="field" data-entry-method><label>Forma da entrada</label><select name="method">${methods}</select></div><div class="field" data-pay-date hidden><label>Data do pagamento <small>mês em que o dinheiro conta</small></label><input name="payDate" type="date" max="${today()}"></div><div class="field full" data-later hidden><label id="later-label">Recebido depois da entrada <small>pagamentos antigos, sem recibo; cada um conta no mês dele</small></label><div class="later-head"><input name="laterTotal" type="number" min="0" step="0.01" placeholder="Valor recebido depois" aria-label="Valor recebido depois"><select name="laterMethod" aria-label="Forma">${methods}</select><button type="button" class="secondary" id="later-spread">Distribuir por mês</button><button type="button" class="secondary" id="later-fill" hidden>Preencher com as parcelas vencidas</button></div><div id="later-rows" class="later-rows"></div><p class="later-foot"><button type="button" class="secondary" id="later-add">+ Adicionar pagamento</button> <span class="muted" id="later-sum"></span></p></div><div class="field" data-rest><label id="legacy-count-label">Parcelas que faltam</label><input name="count" type="number" min="1" max="24" step="1" value="1"></div><div class="field" data-rest><label id="legacy-due-label">Vence a próxima *</label><input name="firstDue" type="date" value="${next}"></div><p class="muted field full" id="legacy-preview"></p><div class="field full legacy-plan" id="legacy-plan" hidden></div><p class="negative field full" id="legacy-error" hidden></p><div class="actions field full"><button type="button" class="secondary" data-action="close-modal">Cancelar</button><button class="primary">Salvar venda</button></div></form>`);
     const form = byId('legacy-form'), f = form.elements;
-    App.ui.groupFields(form, [{kind: 'client', title: 'Cliente', items: ['client']}, {kind: 'product', title: 'O que foi vendido', items: ['combo', 'what', 'comboItems', 'type']}, {kind: 'pay', title: 'Valores e parcelas', items: ['date', 'price', 'entry', 'method', 'payDate', '[data-later]', 'count', 'firstDue', '#legacy-preview']}]);
+    App.ui.groupFields(form, [{kind: 'client', title: 'Cliente', items: ['client']}, {kind: 'product', title: 'O que foi vendido', items: ['combo', 'what', 'comboItems', 'type']}, {kind: 'pay', title: 'Valores e parcelas', items: ['date', 'price', 'entry', 'method', 'payDate', '[data-later]', 'count', 'firstDue', '#legacy-preview', '#legacy-plan']}]);
     const later = paymentRows(byId('later-rows'), {min: () => f.date.value || today(), onChange: () => refresh()});
     const values = () => {
       const date = f.date.value || today(), old = date < today();
       const total = round2(Number(f.price.value) || 0), entry = round2(Number(f.entry.value) || 0);
       const rows = old ? later.get() : [], prior = rowsTotal(rows);   // "prior" = o que foi recebido depois da entrada (lista)
       const count = Math.min(24, Math.max(1, Math.round(Number(f.count.value) || 1)));
-      const remaining = round2(total - entry - prior);
+      // parcelas desde a venda (SPECS 68): venda antiga em mais de 1 parcela -> os pagamentos da lista abatem as parcelas (não saem do total antes)
+      const spread = old && count > 1 && round2(total - entry) > 0.004;
+      const remaining = round2(total - entry - (spread ? 0 : prior));
       // prazo sem juros (SPECS 65): venda antiga, 1 parcela, sobrando valor -> os pagamentos da lista valem contra o prazo
-      return {total, entry, prior, rows, count, remaining, firstDue: f.firstDue.value, date, old, deadline: old && count === 1 && remaining > 0.004};
+      return {total, entry, prior, rows, count, remaining, firstDue: f.firstDue.value, date, old, spread, deadline: old && count === 1 && remaining > 0.004};
     };
+    // Venda de mentira com as parcelas desde a venda e os pagamentos já distribuídos (a mesma conta do salvar).
+    const spreadSale = v => {
+      const sale = {id: 'prévia', legacy: true, installments: v.count, total: v.total, entry: v.entry, date: v.date, firstDue: v.firstDue,
+        dueDates: App.finance.dueDates({date: v.date, count: v.count, firstDue: v.firstDue}), payments: []};
+      if (v.entry > 0) sale.payments.push({amount: v.entry, date: v.date, installment: 0});
+      sale.over = allocateOld(sale, v.rows, f.laterMethod.value);
+      return sale;
+    };
+    // 1ª parcela padrão da venda antiga: o dia de vencimento padrão do mês seguinte à venda (SPECS 68), até a pessoa mexer na data.
+    let dueTyped = false, lastAuto = next;
+    const saleNext = date => App.finance.monthDay(App.format.shiftMonth(date.slice(0, 7), 1), Number(data.settings.dueDay) || 12);
     // Venda de mentira só para a prévia do prazo (mesma conta que o salvar faz).
     const deadlineSale = v => {
       const sale = {id: 'prévia', legacy: true, installments: 1, total: v.total, date: v.date, due: v.firstDue, payments: []};
@@ -287,8 +338,17 @@
       return sale;
     };
     const refresh = () => {
+      if (!dueTyped && f.firstDue.value === lastAuto) {   // só troca a data que o próprio sistema pôs
+        lastAuto = values().spread ? saleNext(f.date.value || today()) : next;
+        f.firstDue.value = lastAuto;
+      }
       const v = values();
       form.querySelector('[data-later]').hidden = !v.old;
+      byId('later-label').innerHTML = v.spread ? 'Pagamentos que o cliente já fez <small>sem recibo; cada um abate a parcela mais antiga em aberto (primeiro a multa e os juros dela)</small>' : 'Recebido depois da entrada <small>pagamentos antigos, sem recibo; cada um conta no mês dele</small>';
+      f.laterTotal.hidden = v.spread; byId('later-spread').hidden = v.spread; byId('later-fill').hidden = !v.spread;
+      byId('legacy-count-label').textContent = v.spread || (v.old && v.count > 1) ? 'Parcelas (no total)' : 'Parcelas que faltam';
+      const planBox = byId('legacy-plan');
+      planBox.hidden = true;
       later.setMin(v.date);
       byId('later-sum').textContent = v.rows.length ? `${v.rows.length} pagamento(s) · soma ${money(v.prior)}` : '';
       form.querySelector('[data-entry-method]').hidden = !(v.entry > 0);
@@ -296,12 +356,22 @@
       f.payDate.min = v.date;
       if (!payDateTyped) f.payDate.value = v.date;   // acompanha a data da venda até a pessoa mexer nele
       form.querySelectorAll('[data-rest]').forEach(el => { el.hidden = !(v.remaining > 0.004); });
-      byId('legacy-due-label').innerHTML = v.count === 1 && v.old ? 'Prazo para pagar tudo * <small>sem juros até esta data</small>' : 'Vence a próxima *';
+      byId('legacy-due-label').innerHTML = v.count === 1 && v.old ? 'Prazo para pagar tudo * <small>sem juros até esta data</small>' : v.spread ? '1ª parcela vence em *' : 'Vence a próxima *';
       const box = byId('legacy-preview');
       if (!(v.total > 0)) { box.textContent = ''; return; }
       if (v.remaining < -0.004) { box.textContent = 'A entrada e o que já foi recebido passam do valor total.'; return; }
       if (v.remaining <= 0.004) { box.innerHTML = '<b>Paga toda agora:</b> sem parcelas a receber.'; return; }
       if (!v.firstDue) { box.textContent = ''; return; }
+      if (v.spread) {
+        box.textContent = '';
+        if (v.firstDue < v.date) { box.textContent = 'A 1ª parcela não pode vencer antes da data da venda.'; return; }
+        if (rowsProblem(v.rows, v.date)) return;
+        const sale = spreadSale(v);
+        if (sale.over > 0.004) { box.textContent = `Os pagamentos passam do que era devido (com multa e juros) em ${money(sale.over)}.`; return; }
+        planBox.innerHTML = spreadReport(sale);
+        planBox.hidden = false;
+        return;
+      }
       if (v.deadline) {
         if (v.firstDue < v.date || rowsProblem(v.rows, v.date)) { box.textContent = ''; return; }
         const sale = deadlineSale(v);
@@ -331,6 +401,14 @@
       later.set(spreadMonths(f.date.value || today(), amount));
     };
     byId('later-add').onclick = () => later.add();
+    f.firstDue.addEventListener('input', () => { dueTyped = true; });
+    // "Preencher com as parcelas vencidas" (SPECS 68): um pagamento por parcela já vencida, na data e no valor dela, para corrigir.
+    byId('later-fill').onclick = () => {
+      const v = values();
+      if (!v.firstDue) { f.firstDue.focus(); return; }
+      const plan = App.finance.scheduleFor({date: v.date, total: v.total, entry: v.entry, installments: v.count, firstDue: v.firstDue});
+      later.set(plan.filter(p => p.due < today()).map(p => ({date: p.due < v.date ? v.date : p.due, amount: p.value})));
+    };
     form.addEventListener('input', refresh);
     form.addEventListener('change', refresh);
     refresh();
@@ -351,10 +429,11 @@
       const paidNow = v.remaining <= 0.004;
       if (!paidNow && !v.firstDue) return fail('Escolha a data da próxima parcela.');
       if (v.deadline && v.firstDue < v.date) return fail('O prazo para pagar tudo não pode ser antes da data da venda.');
+      if (v.spread && v.firstDue < v.date) return fail('A 1ª parcela não pode vencer antes da data da venda.');
       const client = App.clientApi.resolve(f.client.value);
       if (!client) return fail('Escolha um cliente da lista ou digite o nome do cliente novo.');
       const type = f.type.value === 'Serviço' ? 'Serviço' : 'Produto', count = paidNow ? 1 : v.count;
-      const sale = {id: App.store.nextCode('sale'), client, product: what, date: f.date.value, cost: 0, total: v.total, paid: 0, balance: v.total, installments: count, entry: round2(v.entry + (v.deadline ? 0 : v.prior)),
+      const sale = {id: App.store.nextCode('sale'), client, product: what, date: f.date.value, cost: 0, total: v.total, paid: 0, balance: v.total, installments: count, entry: round2(v.entry + (v.deadline || v.spread ? 0 : v.prior)),
         quantity: 1, unitPrice: v.total, discount: 0, method: v.old ? 'Conta antiga' : 'Venda avulsa', monthlyInterest: 0, productType: type,
         items: combo ? splitLegacy(lines, type, v.total) : [{name: what, type, qty: 1, unit: v.total, amount: v.total}], productTotal: type === 'Produto' ? v.total : 0, serviceTotal: type === 'Serviço' ? v.total : 0,
         payments: [], stockOut: [], legacy: true, launchedAt: today()};
@@ -367,9 +446,13 @@
       const withReceipt = sale.payments.slice();
       // recebido depois da entrada (SPECS 63): pagamentos antigos de verdade (contam no mês de cada um), sem recibo
       // com prazo sem juros (SPECS 65) eles valem contra o prazo (parcela 1) e o sistema separa multa e juros dos atrasados
-      const old = v.rows.map(r => ({amount: r.amount, date: r.date, method: f.laterMethod.value, installment: v.deadline ? 1 : 0, note: OLD_NOTE}));
+      const old = v.spread ? [] : v.rows.map(r => ({amount: r.amount, date: r.date, method: f.laterMethod.value, installment: v.deadline ? 1 : 0, note: OLD_NOTE}));
       sale.payments.push(...old);
       recalcSale(sale);
+      if (v.spread) {   // parcelas desde a venda (SPECS 68): os pagamentos antigos abatem as parcelas mais antigas
+        sale.fromStart = true;
+        if (allocateOld(sale, v.rows, f.laterMethod.value) > 0.004) return fail('Os pagamentos da lista passam do que era devido (com multa e juros).');
+      }
       if (v.deadline) {
         sale.deadline = true;
         chargeOldPayments(sale, old);

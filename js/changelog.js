@@ -1,6 +1,11 @@
 // "O que há de novo": lista de versões em linguagem simples, da mais nova para a mais antiga.
 // A cada versão aprovada, acrescente uma entrada AQUI (e em version.js, na tabela do CLAUDE.md e na etiqueta do Git).
 window.CHANGELOG = [
+  {version: '0.21.4', name: 'Parcelas desde a venda', date: '17/12/2026', items: [
+    'Venda avulsa de antes de hoje em mais de 1 parcela: o sistema divide o total em parcelas iguais desde a venda ("Parcelas (no total)" e "1ª parcela vence em"), e os pagamentos que o cliente já fez abatem as parcelas mais antigas, pagando primeiro a multa e os juros da parcela atrasada (de Regras de cobrança).',
+    'Prévia "Como as parcelas ficaram": cada parcela com o que foi pago (e quanto disso foi multa e juros) e a situação de hoje: paga, em dia ou atrasada com os juros de hoje.',
+    'Botão "Preencher com as parcelas vencidas": monta a lista com um pagamento por parcela vencida, para você só corrigir os que foram diferentes.'
+  ]},
   {version: '0.21.3', name: 'Orçamento sem mexer no cadastro', date: '27/11/2026', items: [
     'Orçamento e ordem de serviço não cadastram mais o produto digitado que não está no cadastro (antes ele entrava com estoque 0 e aparecia em "estoque baixo"). Ele só é cadastrado se o orçamento virar venda.',
     'No orçamento, o item que não está no cadastro mostra o aviso "Este item não está no cadastro", para você perceber se escreveu o nome diferente.',
