@@ -11,7 +11,7 @@
   const near = (a, b) => Math.abs(a - b) < 0.005;
   // Número da parcela escrito no botão (0 = entrada; sem número = 1).
   const installmentOf = element => { const n = Number(element.dataset.installment); return Number.isNaN(n) ? 1 : n; };
-  // Pagamento com data de antes da venda (SPECS 72): o Júlio às vezes lança depois um pagamento esquecido. Aceito, com aviso.
+  // Pagamento com data de antes da venda (SPECS 72): às vezes um pagamento esquecido é lançado depois. Aceito, com aviso.
   const confirmEarly = (date, sale) => confirm(`O pagamento é de ${dateLabel(date)}, antes da venda ${sale.id} (${dateLabel(sale.date)}).\n\nRegistrar mesmo assim?`);
 
   const findSale = id => data.sales.find(s => s.id === id);
