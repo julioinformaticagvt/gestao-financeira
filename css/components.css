@@ -182,6 +182,9 @@ tbody tr:nth-child(even):hover td { background: var(--panel-2); }
 .fgroup .item-block { border-left: 1px solid var(--line); background: rgba(255, 255, 255, .02); }
 .fgroup > .field.full > button.secondary { justify-self: start; }
 .panel.g-client, .panel.g-product, .panel.g-pay, .panel.g-other { border-left: 3px solid var(--gc); }
+/* Ficha da venda (SPECS 73): cada parte com a linha colorida do assunto (produto, pagamento, outros). */
+.sale-card-part { border-left: 3px solid var(--gc); padding-left: 12px; margin: 14px 0; }
+.sale-card-part h3 { margin: 0 0 6px; font-size: 15px; }
 @media (max-width: 560px) { .fgroup { grid-template-columns: 1fr; } }
 .price-suggest { display: block; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--text-2); font-size: 13px; }
 .fgroup select#pay-client { grid-column: 1 / -1; }

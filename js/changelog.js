@@ -1,6 +1,12 @@
 // "O que há de novo": lista de versões em linguagem simples, da mais nova para a mais antiga.
 // A cada versão aprovada, acrescente uma entrada AQUI (e em version.js, na tabela do CLAUDE.md e na etiqueta do Git).
 window.CHANGELOG = [
+  {version: '0.21.9', name: 'Ficha da venda', date: '17/12/2026', items: [
+    'Vendas: a coluna Forma mostra a condição completa (ex.: "Carnê · 10x de R$ 150,00 · entrada R$ 200,00").',
+    'Botão "Ver" em cada venda (em Vendas e nas Compras da tela do cliente): itens, condição, parcelas com a situação de cada uma, pagamentos (com Desfazer e Refazer) e custo, taxa e lucro.',
+    'A entrada agora pode ser desfeita: o valor volta para as parcelas em aberto (as já pagas não mudam); o "Refazer" volta como era.',
+    'Venda avulsa: "Pagamentos que o cliente já fez" aceitam data de antes da venda, com aviso.'
+  ]},
   {version: '0.21.8', name: 'Refazer sem travar', date: '17/12/2026', items: [
     '"Refazer" não trava mais: se a parcela de antes já foi paga, o valor vai para as parcelas em aberto que vencem primeiro (multa e juros antes), com recibo novo; a janela mostra para onde foi cada parte.',
     '"Refazer todos deste mês" refaz do mais antigo para o mais novo e lista só o que não tinha para onde ir.',

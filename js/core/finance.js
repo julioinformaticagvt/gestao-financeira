@@ -66,7 +66,9 @@
     // venda avulsa de 1 parcela (SPECS 54): a entrada paga na venda também sai da parcela
     const upfront = sale.legacy ? round2(prior + activePayments(sale).filter(p => !p.installment).reduce((t, p) => t + principalOf(p), 0)) : prior;
     if (sale.installments <= 1) return [{number: 1, due: sale.due || sale.date, value: round2(sale.total - upfront), balance: sale.balance, paid: round2(sale.paid - upfront)}];
-    const financed = Math.max(0, sale.total - (Number(sale.entry) || 0) - prior);
+    // parcelAdjust (SPECS 73): quanto cada parcela ganhou quando uma entrada foi desfeita ({número: valor}); o resto é dividido igual
+    const adjust = sale.parcelAdjust || {}, adjusted = Object.values(adjust).reduce((total, v) => total + Number(v || 0), 0);
+    const financed = Math.max(0, sale.total - (Number(sale.entry) || 0) - prior - adjusted);
     const value = round2(financed / sale.installments);   // cada parcela em centavos
     const frozen = sale.dueDates && sale.dueDates.length === sale.installments;   // datas congeladas na venda (não mudam se o dia padrão mudar)
     const dates = frozen ? sale.dueDates : dueDates({date: sale.date, count: sale.installments, firstDue: sale.firstDue, extraDues: sale.extraDues});
@@ -76,7 +78,7 @@
       return all;
     }, {});
     return Array.from({length: sale.installments}, (_, i) => {
-      const v = i === sale.installments - 1 ? round2(financed - value * i) : value;   // a última absorve o arredondamento
+      const v = round2((i === sale.installments - 1 ? round2(financed - value * i) : value) + Number(adjust[i + 1] || 0));   // a última absorve o arredondamento
       const paid = Math.min(paidBy[i + 1] || 0, v);
       return {number: i + 1, due: dates[i], value: v, paid: round2(paid), balance: round2(v - paid)};
     });

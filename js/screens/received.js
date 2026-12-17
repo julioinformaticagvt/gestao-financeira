@@ -45,9 +45,8 @@
 
   const partLabel = part => `${esc(part.sale.id)} · ${esc(kindOf(part))} <small class="muted">(${esc(App.documents.itemsText(part.sale))})</small>`;
   const partValue = ({payment}) => `<b>${money(payment.amount)}</b>${Number(payment.charges) > 0 ? ` <small class="muted">(dos quais ${money(payment.charges)} de multa e juros)</small>` : ''}`;
-  const undoButton = part => isEntry(part)
-    ? `<small class="muted">${part.sale.legacy ? 'para mudar: "Ajustar recebimentos" em Vendas' : 'entrada: para mudar, edite a venda'}</small>`
-    : `<button class="secondary" data-action="undo-payment" data-sale="${esc(part.sale.id)}" data-payment-index="${part.index}" data-installment="${esc(part.payment.installment)}">Desfazer</button>`;
+  // toda linha tem "Desfazer"; a entrada também (SPECS 73: o valor volta para as parcelas em aberto)
+  const undoButton = part => `<button class="secondary" data-action="undo-payment" data-sale="${esc(part.sale.id)}" data-payment-index="${part.index}" data-installment="${esc(part.payment.installment)}">Desfazer</button>`;
 
   // Uma linha da tabela (um recebimento). inClient = na tela do cliente (sem a coluna Cliente e sem o botão "Venda").
   function lineHtml(g, inClient = false) {

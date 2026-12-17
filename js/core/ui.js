@@ -49,7 +49,7 @@
 
   let current = '';   // nome da tela que está aberta
   // Volta para a tela de onde a ação partiu: se foi do Resumo do Financeiro, volta para ele; senão, para a tela indicada.
-  const back = fallback => go(current === 'finance' || current === 'received' || current === 'client' ? current : fallback);   // SPECS 71: a tela do cliente também   // partiu do Resumo ou dos Recebimentos: volta para lá
+  const back = fallback => go(current === 'finance' || current === 'received' || current === 'client' || current === 'sales' ? current : fallback);   // SPECS 71 e 73: a tela do cliente e a de Vendas também   // partiu do Resumo ou dos Recebimentos: volta para lá
 
   // Mostra uma tela: marca a aba do menu, troca o título, mostra as sub-abas (se houver) e desenha.
   function go(name) {

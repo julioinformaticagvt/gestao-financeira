@@ -112,13 +112,49 @@
   }
 
   // ---------- desfazer ----------
+  // Entrada de venda parcelada (SPECS 73): ao desfazer, a entrada diminui e o valor vai para as parcelas em aberto
+  // (dividido igual; as já pagas não mudam). Fica anotado no pagamento (entryMoved) para o "Refazer" desfazer o caminho.
+  const isEntryPayment = (sale, payment) => payment.installment === 0 && sale.installments > 1;
+  function entryTargets(sale, amount) {
+    const open = installmentsFor(sale).filter(i => i.balance > 0.004).map(i => i.number);
+    const targets = open.length ? open : [sale.installments];
+    const each = round2(amount / targets.length);
+    return Object.fromEntries(targets.map((n, k) => [n, k === targets.length - 1 ? round2(amount - each * k) : each]));
+  }
+  function moveEntry(sale, payment) {
+    const amount = round2(App.finance.principalOf(payment));
+    const moved = entryTargets(sale, amount);
+    sale.entry = round2((Number(sale.entry) || 0) - amount);
+    sale.parcelAdjust = sale.parcelAdjust || {};
+    Object.entries(moved).forEach(([n, v]) => { sale.parcelAdjust[n] = round2((Number(sale.parcelAdjust[n]) || 0) + v); });
+    payment.entryMoved = moved;
+  }
+  function unmoveEntry(sale, payment) {
+    const moved = payment.entryMoved || {};
+    sale.parcelAdjust = sale.parcelAdjust || {};
+    const amount = round2(Object.values(moved).reduce((t, v) => t + Number(v), 0));
+    sale.entry = round2((Number(sale.entry) || 0) + amount);
+    Object.entries(moved).forEach(([n, v]) => {
+      const left = round2((Number((sale.parcelAdjust || {})[n]) || 0) - v);
+      if (Math.abs(left) < 0.005) delete sale.parcelAdjust[n]; else sale.parcelAdjust[n] = left;
+    });
+    if (sale.parcelAdjust && !Object.keys(sale.parcelAdjust).length) delete sale.parcelAdjust;
+    delete payment.entryMoved;
+  }
+
   function undoConfirm(saleId, index, number) {
     const sale = findSale(saleId), payment = sale.payments[index];
+    if (isEntryPayment(sale, payment)) {   // entrada (SPECS 73)
+      const moved = entryTargets(sale, round2(App.finance.principalOf(payment))), list = Object.entries(moved);
+      openModal(`<h2>Desfazer a entrada?</h2><p>Desfazer a entrada de <b>${money(payment.amount)}</b> do dia <b>${dateLabel(payment.date)}</b> (${esc(payment.method)}) da venda ${sale.id}? Esse valor volta a ser devido e vai para ${list.length === 1 ? `a parcela ${list[0][0]}` : `as ${list.length} parcelas em aberto`} (${list.map(([n, v]) => `parcela ${n}: + ${money(v)}`).join(' · ')}). As parcelas já pagas não mudam. O pagamento fica no histórico como "desfeito"${payment.receipt ? ' e o recibo dele é cancelado' : ''}; dá para "Refazer" depois.</p><div class="actions"><button type="button" class="secondary" data-action="close-modal">Voltar</button><button type="button" class="danger" data-action="undo-confirm" data-sale="${sale.id}" data-payment-index="${index}" data-installment="0">Desfazer a entrada</button></div>`);
+      return;
+    }
     openModal(`<h2>Desfazer pagamento?</h2><p>Desfazer o pagamento de <b>${money(payment.amount)}</b> do dia <b>${dateLabel(payment.date)}</b> (${esc(payment.method)}) na parcela ${number} de ${sale.id}? O saldo desta parcela aumentará <b>${money(payment.amount - Number(payment.charges || 0))}</b>${payment.charges ? ` e a multa e os juros de ${money(payment.charges)} voltam a ser devidos` : ''}.${payment.dispensed ? ' A dispensa de multa e juros dada neste pagamento também é desfeita.' : ''} O pagamento fica no histórico como "desfeito" e o recibo dele é cancelado.</p><div class="actions"><button type="button" class="secondary" data-action="installment-history" data-sale="${sale.id}" data-installment="${number}">Voltar</button><button type="button" class="danger" data-action="undo-confirm" data-sale="${sale.id}" data-payment-index="${index}" data-installment="${number}">Desfazer pagamento</button></div>`);
   }
 
   function undo(saleId, index, number) {
     const sale = findSale(saleId), payment = sale.payments[index];
+    if (isEntryPayment(sale, payment)) moveEntry(sale, payment);   // antes de marcar: as parcelas "em aberto" são as de agora
     payment.voided = true;
     payment.voidedAt = today();
     // a dispensa de multa e juros dada neste pagamento volta junto (a parcela volta ao estado anterior)
@@ -136,7 +172,8 @@
       openModal(`<h2>Recibo nº ${App.receipts.pad(receipt.number)} cancelado</h2><p>Esse recibo também cobria ${others.length === 1 ? 'outro pagamento, que continua valendo' : `outros ${others.length} pagamentos, que continuam valendo`}. Quer emitir um <b>recibo novo</b> (com número novo) só com ${others.length === 1 ? 'ele' : 'eles'}?</p><div class="actions"><button type="button" class="secondary" data-action="installment-history" data-sale="${saleId}" data-installment="${number}">Agora não</button><button type="button" class="primary" data-action="reissue-receipt" data-number="${receipt.number}">Emitir recibo novo</button></div>`);
       return;
     }
-    if (App.ui.current === "received" || App.ui.current === "client") { closeModal(); return; }   // desfeito pela lista "Recebimentos" ou pela tela do cliente: fica nela (SPECS 64 e 71)
+    if (App.ui.current === "sales" && App.sales) { App.sales.saleCard(saleId); return; }   // desfeito pela ficha da venda: a ficha reabre atualizada (SPECS 73)
+    if (App.ui.current === "received" || App.ui.current === "client" || number === 0) { closeModal(); return; }   // desfeito pela lista "Recebimentos", pela tela do cliente ou pela ficha da venda: fica nela (SPECS 64, 71 e 73)
     installmentHistory(saleId, number);
   }
 
@@ -259,7 +296,10 @@
   // true se, com estes pedaços de volta, alguma parcela (ou a venda) ficaria paga a mais.
   function overpaid(parts) {
     const was = parts.map(p => p.payment.voided);
-    parts.forEach(p => { delete p.payment.voided; });
+    // entrada desfeita (SPECS 73): por um instante a entrada volta e as parcelas encolhem, para conferir; depois tudo volta como estava
+    const saved = [...new Set(parts.map(p => p.sale))].map(sale => ({sale, entry: sale.entry, adjust: sale.parcelAdjust ? {...sale.parcelAdjust} : null}));
+    const moves = parts.map(p => p.payment.entryMoved || null);
+    parts.forEach(p => { if (p.payment.entryMoved) unmoveEntry(p.sale, p.payment); delete p.payment.voided; });
     const principal = App.finance.principalOf;
     const over = [...new Set(parts.map(p => p.sale))].some(sale => {
       const pays = App.finance.activePayments(sale);
@@ -268,7 +308,8 @@
       const by = pays.reduce((all, p) => { if (p.installment) all[p.installment] = (all[p.installment] || 0) + principal(p); return all; }, {});
       return installmentsFor(sale).some(i => (by[i.number] || 0) > i.value + TOLERANCE);
     });
-    parts.forEach((p, i) => { p.payment.voided = was[i]; });
+    parts.forEach((p, i) => { p.payment.voided = was[i]; if (moves[i]) p.payment.entryMoved = moves[i]; });
+    saved.forEach(({sale, entry, adjust}) => { sale.entry = entry; if (adjust) sale.parcelAdjust = adjust; else delete sale.parcelAdjust; });
     return over;
   }
 
@@ -322,6 +363,7 @@
       const info = {date: group[0].payment.date, client: group[0].sale.client, amount};
       if (!overpaid(group)) {   // as parcelas de antes ainda cabem: volta igual
         group.forEach(({sale, payment}) => {
+          if (payment.entryMoved) unmoveEntry(sale, payment);   // entrada: volta a entrada e as parcelas encolhem (SPECS 73)
           delete payment.voided; delete payment.voidedAt;
           if (payment.undoneWaiver) { sale.waivers = sale.waivers || {}; sale.waivers[payment.installment] = payment.undoneWaiver; delete payment.undoneWaiver; }
           else if (payment.dispensed && !(sale.waivers || {})[payment.installment]) result.lostWaiver = true;   // desfeito antes da 0.21.7: a dispensa não foi guardada

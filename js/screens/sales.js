@@ -15,10 +15,64 @@
       const status = (canceled ? '<span class="badge neutral">Cancelada</span>' : `<span class="badge ${sale.balance ? 'warn' : ''}">${sale.balance ? 'Em aberto' : 'Pago'}</span>`)
         + (sale.editedAt ? ` <span class="badge neutral" title="Editada em ${dateLabel(sale.editedAt)}">editada</span>` : '')
         + (sale.legacy ? (isOldAccount(sale) ? ' <span class="badge info" title="Venda feita antes do sistema">conta antiga</span>' : ' <span class="badge info" title="Venda sem produto cadastrado">avulsa</span>') : '');
-      const actions = canceled ? '' : `${sale.legacy && Number(sale.priorPaid) > 0 ? `<button class="secondary" data-action="prior-to-entry" data-sale="${esc(sale.id)}">Gerar recibo da entrada</button> ` : ''}${sale.legacy && !sale.fromStart && (isOldAccount(sale) || Number(sale.priorPaid) > 0) ? `<button class="secondary" data-action="adjust-payments" data-sale="${esc(sale.id)}" title="Distribuir pelos meses o que foi recebido">Ajustar recebimentos</button> ` : ''}<button class="secondary" data-action="edit-sale" data-sale="${esc(sale.id)}">Editar</button> <button class="secondary" data-action="cancel-sale" data-sale="${esc(sale.id)}">Cancelar</button>`;
-      return `<tr class="${canceled ? 'voided' : ''}"><td>${esc(sale.id)}${sale.osId ? `<br><small class="muted">Origem: ${esc(sale.osId)}</small>` : ""}</td><td>${esc(sale.client)}</td><td>${dateLabel(sale.date)}</td><td>${esc(sale.method || '-')}${sale.pricing && sale.pricing.noInterest && sale.pricing.installments > 1 ? '<br><small class="muted">sem juros</small>' : ''}</td><td>${money(sale.total)}</td><td class="positive">${money(sale.paid)}</td><td class="negative">${money(sale.balance)}</td><td>${status}</td><td>${actions}</td></tr>`;
+      const view = `<button class="secondary" data-action="view-sale" data-sale="${esc(sale.id)}">Ver</button> `;   // ficha da venda (SPECS 73)
+      const actions = canceled ? view : `${view}${sale.legacy && Number(sale.priorPaid) > 0 ? `<button class="secondary" data-action="prior-to-entry" data-sale="${esc(sale.id)}">Gerar recibo da entrada</button> ` : ''}${sale.legacy && !sale.fromStart && (isOldAccount(sale) || Number(sale.priorPaid) > 0) ? `<button class="secondary" data-action="adjust-payments" data-sale="${esc(sale.id)}" title="Distribuir pelos meses o que foi recebido">Ajustar recebimentos</button> ` : ''}<button class="secondary" data-action="edit-sale" data-sale="${esc(sale.id)}">Editar</button> <button class="secondary" data-action="cancel-sale" data-sale="${esc(sale.id)}">Cancelar</button>`;
+      return `<tr class="${canceled ? 'voided' : ''}"><td>${esc(sale.id)}${sale.osId ? `<br><small class="muted">Origem: ${esc(sale.osId)}</small>` : ""}</td><td>${esc(sale.client)}</td><td>${dateLabel(sale.date)}</td><td>${esc(conditionText(sale))}</td><td>${money(sale.total)}</td><td class="positive">${money(sale.paid)}</td><td class="negative">${money(sale.balance)}</td><td>${status}</td><td>${actions}</td></tr>`;
     }).join('');
     byId('app').innerHTML = `<section class="panel"><div class="panel-head"><h2>Vendas realizadas</h2><div class="head-buttons"><button class="secondary" data-action="new-legacy">+ Venda avulsa</button><button class="primary" data-action="new-sale">+ Nova venda</button></div></div>${data.sales.length ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Cliente</th><th>Data</th><th>Forma</th><th>Total</th><th>Pago</th><th>Saldo</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : App.firstRun.emptyState({title: 'Você ainda não registrou vendas.', hint: 'Registre sua primeira venda.', action: 'new-sale', label: '+ Nova venda'})}</section>`;
+  }
+
+  // ---------- condições e ficha da venda (SPECS 73) ----------
+  // Texto curto da condição: "Carnê · 10x de R$ 150,00 · entrada R$ 200,00", "Crédito · 3x sem juros", "PIX PJ · à vista".
+  function conditionText(sale) {
+    const pr = sale.pricing, n = Number(sale.installments) || 1;
+    const entry = Number(sale.entry) > 0.004 ? ` · entrada ${money(sale.entry)}` : '';
+    const parcels = () => {
+      const list = App.finance.installmentsFor(sale), first = list[0] ? list[0].value : 0;
+      return `${n}x de ${money(first)}${list.some(i => Math.abs(i.value - first) > 0.05) ? ' (com ajuste)' : ''}`;
+    };
+    if (sale.legacy) {
+      if (n > 1) return `Avulsa · ${parcels()}${entry}`;
+      if (sale.paidAtSale) return 'Avulsa · paga na venda';
+      return `Avulsa · ${sale.deadline ? 'prazo sem juros até' : '1 parcela, vence'} ${dateLabel(sale.due || sale.date)}`;
+    }
+    if (n > 1) return `${sale.method || 'Carnê'} · ${parcels()}${entry}${pr && pr.noInterest ? ' · sem juros' : ''}`;
+    if (pr && pr.installments > 1) return `${sale.method || 'Crédito'} · ${pr.installments}x${pr.noInterest ? ' sem juros' : ''}`;   // crédito na maquininha
+    return `${sale.method || '-'} · à vista`;
+  }
+
+  // Ficha da venda: itens, condição, parcelas, pagamentos e (só para o dono) custo, taxa e lucro.
+  function saleCard(saleId) {
+    const sale = data.sales.find(s => s.id === saleId);
+    if (!sale) return;
+    const F = App.finance, canceled = sale.status === 'Cancelada', pr = sale.pricing, now = today();
+    const items = (sale.items || []).map(i => `<tr><td>${esc(i.name || 'Item')}${i.type === 'Serviço' ? ' <small class="muted">(serviço)</small>' : ''}${i.note ? `<br><small class="muted">${esc(i.note)}</small>` : ''}</td><td>${i.qty || 1}</td><td>${sale.combo ? '-' : money(i.unit ?? i.amount)}</td><td>${sale.combo ? '-' : money(i.amount)}</td></tr>`).join('');
+    const combo = sale.combo ? `<p>Combo: <b>${money(sale.comboPrice)}</b> (o cliente vê só o total)</p>` : '';
+    const discount = Number(sale.discount) > 0 ? `<tr><td>Desconto</td><td>− ${money(sale.discount)}</td></tr>` : '';
+    const rates = pr && Number(pr.totalRate) > 0 ? `<tr><td>Juros / acréscimo</td><td>${String(round2(pr.totalRate)).replace('.', ',')}% (preço ${money(pr.price)})</td></tr>` : '';
+    const parcels = canceled ? [] : F.installmentsFor(sale);
+    const parcelRows = parcels.map(i => {
+      const late = i.balance > 0.004 && i.due < now, ch = late ? F.chargesFor(sale, i, now) : null;
+      const state = i.balance <= 0.004 ? '<span class="badge">Paga</span>' : late ? `<span class="badge warn">Atrasada</span>${ch && ch.owed > 0.004 ? ` <small class="muted">+ ${money(ch.owed)} de multa e juros hoje</small>` : ''}` : (i.paid > 0.004 ? '<span class="badge info">Paga em parte</span>' : '<span class="badge neutral">Em aberto</span>');
+      return `<tr><td>${parcels.length > 1 ? `${i.number} de ${parcels.length}` : 'Única'}</td><td>${dateLabel(i.due)}</td><td>${money(i.value)}</td><td>${money(i.paid)}</td><td>${state}</td></tr>`;
+    }).join('');
+    const pays = (sale.payments || []).map((p, index) => ({p, index})).sort((a, b) => a.p.date.localeCompare(b.p.date) || a.index - b.index);
+    const payRows = pays.map(({p, index}) => {
+      const which = p.installment ? `parcela ${p.installment}` : (sale.installments > 1 || (sale.legacy && !sale.paidAtSale) ? 'entrada' : 'à vista');
+      const state = canceled ? 'Venda cancelada' : p.redoneAt ? `Refeito em outras parcelas (${dateLabel(p.redoneAt)})` : p.voided ? `Desfeito em ${dateLabel(p.voidedAt)}` : 'Valendo';
+      const action = canceled ? '' : !p.voided ? `<button class="secondary" data-action="undo-payment" data-sale="${esc(sale.id)}" data-payment-index="${index}" data-installment="${esc(p.installment)}">Desfazer</button>` : !p.redoneAt ? `<button class="secondary" data-action="redo-payment" data-sale="${esc(sale.id)}" data-payment-index="${index}">Refazer</button>` : '';
+      return `<tr class="${p.voided || canceled ? 'voided' : ''}"><td>${dateLabel(p.date)}</td><td>${money(p.amount)}${Number(p.charges) > 0 ? ` <small class="muted">(${money(p.charges)} de multa e juros)</small>` : ''}</td><td>${esc(p.method || '-')}</td><td>${which}${p.note === 'Pagamento antigo' ? ' · antigo' : ''}</td><td>${state}</td><td>${p.receipt ? `<button class="secondary" data-action="view-receipt" data-number="${p.receipt}">Recibo ${App.receipts.pad(p.receipt)}</button> ` : ''}${action}</td></tr>`;
+    }).join('');
+    const profit = F.saleProfit(sale), fee = F.saleFee(sale);
+    const mine = `<div class="table-wrap"><table><tbody><tr><td>Custo</td><td>${sale.costInformed || Number(sale.cost) > 0 ? money(sale.cost) : 'não informado'}</td></tr>${fee > 0 ? `<tr><td>Taxa da maquininha</td><td>${money(fee)}</td></tr>` : ''}<tr><td>Lucro</td><td>${profit.known ? `<b class="${profit.value < 0 ? 'negative' : 'positive'}">${money(profit.value)}</b>` : 'não calculado (venda sem custo informado)'}</td></tr></tbody></table></div>`;
+    const status = canceled ? '<span class="badge neutral">Cancelada</span>' : `<span class="badge ${sale.balance > 0.004 ? 'warn' : ''}">${sale.balance > 0.004 ? `Em aberto: ${money(sale.balance)}` : 'Paga'}</span>`;
+    openModal(`<h2>Venda ${esc(sale.id)}</h2><p>${esc(sale.client)} · ${dateLabel(sale.date)} · ${status}${sale.editedAt ? ` <span class="badge neutral">editada em ${dateLabel(sale.editedAt)}</span>` : ''}</p>
+<section class="sale-card-part g-product"><h3>Itens</h3>${items ? `<div class="table-wrap"><table><thead><tr><th>Item</th><th>Qtd.</th><th>Unitário</th><th>Valor</th></tr></thead><tbody>${items}</tbody></table></div>` : '<p class="muted">Sem itens.</p>'}${combo}</section>
+<section class="sale-card-part g-pay"><h3>Condição</h3><div class="table-wrap"><table><tbody><tr><td>Forma</td><td><b>${esc(conditionText(sale))}</b></td></tr>${discount}${rates}${Number(sale.entry) > 0.004 ? `<tr><td>Entrada</td><td>${money(sale.entry)}</td></tr>` : ''}<tr><td>Total cobrado</td><td><b>${money(sale.total)}</b></td></tr><tr><td>Já pago</td><td>${money(sale.paid)}</td></tr></tbody></table></div></section>
+${parcelRows ? `<section class="sale-card-part g-pay"><h3>Parcelas</h3><div class="table-wrap"><table><thead><tr><th>Parcela</th><th>Vencimento</th><th>Valor</th><th>Pago</th><th>Situação</th></tr></thead><tbody>${parcelRows}</tbody></table></div></section>` : ''}
+<section class="sale-card-part g-pay"><h3>Pagamentos recebidos</h3>${payRows ? `<div class="table-wrap"><table><thead><tr><th>Data</th><th>Valor</th><th>Forma</th><th>Parte</th><th>Situação</th><th></th></tr></thead><tbody>${payRows}</tbody></table></div>` : '<p class="muted">Nenhum pagamento ainda.</p>'}</section>
+<section class="sale-card-part g-other"><h3>Só para você</h3>${mine}</section>
+<div class="actions">${canceled ? '' : `<button type="button" class="secondary" data-action="edit-sale" data-sale="${esc(sale.id)}">Editar</button>`}<button type="button" class="secondary" data-action="open-extract" data-client="${esc(sale.client)}">Extrato do cliente</button><button type="button" class="primary" data-action="close-modal">Fechar</button></div>`);
   }
 
   // ---------- registrar (ou editar) venda ----------
@@ -205,7 +259,7 @@
   // Lista editável de pagamentos (data + valor + apagar). rows: [{date, amount, ref?, receipt?}]; ref = índice do pagamento que já existe.
   function paymentRows(box, {min, onChange}) {
     let seq = 0;
-    const rowHtml = r => `<div class="later-row" data-ref="${r.ref ?? ''}"><input type="date" name="laterDate${seq}" value="${esc(r.date || '')}" min="${esc(min())}" max="${today()}" aria-label="Data do pagamento"><input type="number" name="laterAmount${seq++}" min="0" step="0.01" value="${r.amount ? round2(r.amount) : ''}" aria-label="Valor"><span class="muted">${r.receipt ? `recibo ${App.receipts.pad(r.receipt)}` : ''}</span><button type="button" class="secondary" data-remove title="Tirar este pagamento">Tirar</button></div>`;
+    const rowHtml = r => `<div class="later-row" data-ref="${r.ref ?? ''}"><input type="date" name="laterDate${seq}" value="${esc(r.date || '')}" max="${today()}" aria-label="Data do pagamento"><input type="number" name="laterAmount${seq++}" min="0" step="0.01" value="${r.amount ? round2(r.amount) : ''}" aria-label="Valor"><span class="muted">${r.receipt ? `recibo ${App.receipts.pad(r.receipt)}` : ''}</span><button type="button" class="secondary" data-remove title="Tirar este pagamento">Tirar</button></div>`;
     box.addEventListener('click', event => { const b = event.target.closest('[data-remove]'); if (b) { b.closest('.later-row').remove(); onChange(); } });
     const api = {
       set(rows) { box.innerHTML = rows.map(rowHtml).join(''); onChange(); },
@@ -214,14 +268,16 @@
         const [date, amount] = el.querySelectorAll('input[type="date"], input[type="number"]');
         return {date: date.value, amount: round2(Number(amount.value) || 0), ref: el.dataset.ref === '' ? null : Number(el.dataset.ref)};
       }),
-      setMin(value) { box.querySelectorAll('input[type="date"]').forEach(i => { i.min = value; }); }
+      setMin() {},   // SPECS 73: data de antes da venda é aceita (com aviso ao salvar)
     };
     return api;
   }
   const OLD_NOTE = 'Pagamento antigo';   // nota dos pagamentos do "Recebido depois da entrada" (sem recibo)
   const rowsTotal = rows => round2(rows.reduce((t, r) => t + r.amount, 0));
   const rowsProblem = (rows, saleDate) => rows.some(r => !(r.amount > 0)) ? 'Cada pagamento da lista precisa ter um valor (ou tire a linha).'
-    : rows.some(r => !r.date || r.date < saleDate || r.date > today()) ? 'A data de cada pagamento da lista tem que ser entre a data da venda e hoje.' : '';
+    : rows.some(r => !r.date || r.date > today()) ? 'A data de cada pagamento da lista não pode ficar em branco nem ser no futuro.' : '';   // antes da venda: aceito com aviso (SPECS 73)
+  // Pagamento da lista com data de antes da venda (SPECS 73): pergunta antes de salvar.
+  const earlyOk = (rows, saleDate) => { const early = rows.filter(r => r.date < saleDate); return !early.length || confirm(`${early.length === 1 ? `O pagamento de ${dateLabel(early[0].date)} é` : `${early.length} pagamentos da lista são`} de antes da venda (${dateLabel(saleDate)}).\n\nSalvar mesmo assim?`); };
   // Prazo sem juros (SPECS 65): numa venda avulsa de 1 parcela, os pagamentos antigos (sem recibo) valem contra o prazo.
   // Até o prazo abatem sem juros; depois dele, cada pagamento paga primeiro a multa e os juros acumulados até o seu dia
   // (regras de Financeiro > Regras de cobrança) e o resto abate a dívida, igual ao "Receber". Analogia: o taxímetro só liga no prazo.
@@ -429,6 +485,7 @@
       const paidNow = !v.spread && v.remaining <= 0.004;
       if (!paidNow && !v.firstDue) return fail('Escolha a data da 1ª parcela.');
       if (!paidNow && v.firstDue < v.date) return fail('A data da 1ª parcela não pode ser antes da data da venda.');
+      if (!earlyOk(v.rows, v.date)) return;
       const client = App.clientApi.resolve(f.client.value);
       if (!client) return fail('Escolha um cliente da lista ou digite o nome do cliente novo.');
       const type = f.type.value === 'Serviço' ? 'Serviço' : 'Produto', count = paidNow ? 1 : v.count;
@@ -555,6 +612,7 @@
       const problem = rowsProblem(rows, sale.date);
       if (problem) return fail(problem);
       if (Math.abs(rowsTotal(rows) - target) >= 0.005) return fail(`A soma tem que continuar ${money(target)}.`);
+      if (!earlyOk(rows, sale.date)) return;
       const deadline = deadlineOf();
       if (canDeadline && f.useDeadline.checked && (!deadline || deadline < sale.date)) return fail('Escolha a data do prazo (não pode ser antes da venda).');
       const tried = tryOn(rows);
@@ -668,6 +726,8 @@
   App.ui.registerAction('adjust-payments', element => adjustPayments(element.dataset.sale));
   App.ui.registerAction('new-sale-for', element => saleForm(element.dataset.client));
   App.ui.registerAction('edit-sale', element => editSale(element.dataset.sale));
+  App.ui.registerAction('view-sale', element => saleCard(element.dataset.sale));   // ficha da venda (SPECS 73)
+  App.sales = {saleCard, conditionText};
   App.ui.registerAction('new-client-quick', quickClient);
   App.ui.registerAction('quick-cancel', () => reopenQuick());   // desistiu do cadastro rápido: volta ao formulário como estava
   App.ui.registerAction('new-product-quick', element => quickProduct(element));
