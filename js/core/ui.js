@@ -124,5 +124,7 @@
   registerAction('close-modal', closeModal);
   onClick('[data-subview]', element => go(element.dataset.subview)); // sub-abas
 
-  App.ui = {back, setTitle, get current() { return current; }, byId, openModal, closeModal, registerScreen, registerAction, onShow, onClick, go, start, groupFields, snapshotForm, applyForm};
+  // SPECS 74: parcelas sem limite; acima de 60 pergunta antes de salvar (pega erro de digitação, sem bloquear).
+  const manyInstallmentsOk = n => !(Number(n) > 60) || confirm(`Confirma ${n} parcelas?`);
+  App.ui = {manyInstallmentsOk, back, setTitle, get current() { return current; }, byId, openModal, closeModal, registerScreen, registerAction, onShow, onClick, go, start, groupFields, snapshotForm, applyForm};
 })();

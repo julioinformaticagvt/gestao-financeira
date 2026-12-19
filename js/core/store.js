@@ -18,7 +18,7 @@
   const currentVersion = () => (window.APP_VERSION && window.APP_VERSION.number) || '';
   const NEWS_BASELINE = '0.8.0';   // sistema existente: a janela "O que há de novo" aparece uma vez depois desta atualização
   const SCHEMA = 2;   // versão do formato dos dados (2 = todo registro tem id interno e ligações por id)
-  const defaults = {clients: [], products: [], sales: [], expenses: [], settings: {installmentInterest: 1.8, maxInstallments: 12}};
+  const defaults = {clients: [], products: [], sales: [], expenses: [], settings: {installmentInterest: 1.8, maxInstallments: null}};
 
   // Carrega o que estava salvo (ou começa vazio) e completa o que faltar com os valores padrão.
   // Com proteção: se o texto salvo estiver corrompido, uma cópia dele fica guardada numa chave de "socorro" (nada se perde)
@@ -214,6 +214,8 @@
     const machine = data.settings.machine;
     machine.planNames = {...defaultMachine(true).planNames, ...(machine.planNames || {})};
     if (machine.configured === undefined) machine.configured = isExistingSystem;
+    // SPECS 74: o "Máximo de parcelas" não passava de 12; quem tinha 12 passa a ficar sem limite (uma vez só).
+    if (!data.settings.noInstallmentCap) { if (Number(data.settings.maxInstallments) === 12) data.settings.maxInstallments = null; data.settings.noInstallmentCap = true; }
     const savedExtra = (data.settings.pricing || {}).extra || {};
     const wasOldDefault = Object.keys(OLD_DEFAULT_EXTRA).every(key => savedExtra[key] === OLD_DEFAULT_EXTRA[key]);   // ainda são os padrões antigos (ninguém mudou à mão)
     data.settings.pricing = {extra: {...DEFAULT_EXTRA, ...(wasOldDefault ? {} : savedExtra)}};

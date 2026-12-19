@@ -12,7 +12,7 @@
 
   // ---------- painéis ----------
   function rulesPanel() {
-    return `<section class="panel g-pay"><h2>Regras financeiras</h2><p class="muted">Vale só para operações novas.</p><form id="settings-form" class="form-grid"><div class="field"><label>Máximo de parcelas</label><input name="maxInstallments" type="number" value="${data.settings.maxInstallments}"></div><div class="field"><label>Dia padrão de vencimento</label><input name="dueDay" type="number" min="1" max="28" value="${data.settings.dueDay || 12}"></div><div class="field"><label>Estoque mínimo padrão <small>aviso de comprar</small></label><input name="defaultMinStock" type="number" min="0" step="1" value="${App.stock.defaultMin()}"></div><div class="field"><label>Margem de ganho padrão (%) <small>sobre o custo</small></label><input name="defaultMargin" type="number" min="0" step="0.01" value="${data.settings.defaultMargin ?? 40}"></div><div class="field"><label>Quando o cliente paga várias parcelas de uma vez</label><select name="receiptMode"><option value="one" ${data.settings.receiptMode !== 'each' ? 'selected' : ''}>Um recibo para tudo</option><option value="each" ${data.settings.receiptMode === 'each' ? 'selected' : ''}>Um recibo por parcela</option></select></div><div class="actions field full"><button class="primary">Salvar configurações</button></div></form></section>`;
+    return `<section class="panel g-pay"><h2>Regras financeiras</h2><p class="muted">Vale só para operações novas.</p><form id="settings-form" class="form-grid"><div class="field"><label>Máximo de parcelas <small>em branco = sem limite</small></label><input name="maxInstallments" type="number" min="1" placeholder="sem limite" value="${data.settings.maxInstallments ?? ''}"></div><div class="field"><label>Dia padrão de vencimento</label><input name="dueDay" type="number" min="1" max="28" value="${data.settings.dueDay || 12}"></div><div class="field"><label>Estoque mínimo padrão <small>aviso de comprar</small></label><input name="defaultMinStock" type="number" min="0" step="1" value="${App.stock.defaultMin()}"></div><div class="field"><label>Margem de ganho padrão (%) <small>sobre o custo</small></label><input name="defaultMargin" type="number" min="0" step="0.01" value="${data.settings.defaultMargin ?? 40}"></div><div class="field"><label>Quando o cliente paga várias parcelas de uma vez</label><select name="receiptMode"><option value="one" ${data.settings.receiptMode !== 'each' ? 'selected' : ''}>Um recibo para tudo</option><option value="each" ${data.settings.receiptMode === 'each' ? 'selected' : ''}>Um recibo por parcela</option></select></div><div class="actions field full"><button class="primary">Salvar configurações</button></div></form></section>`;
   }
 
   // Uma linha de logo: prévia, escolher arquivo e remover.
@@ -34,10 +34,12 @@
   }
 
   function machinePanel() {
+    App.pricing.fillEstimates();   // SPECS 74: 13x a 24x em branco recebem a estimativa
     const m = data.settings.machine, extra = data.settings.pricing.extra;
-    const rows = [['pix', 'Pix'], ['debit', 'Débito'], ...Array.from({length: 12}, (_, i) => [`credit-${i + 1}`, i === 0 ? 'Crédito à vista (1x)' : `Crédito ${i + 1}x`])];
+    const rows = [['pix', 'Pix'], ['debit', 'Débito'], ...Array.from({length: App.pricing.TABLE_MAX}, (_, i) => [`credit-${i + 1}`, i === 0 ? 'Crédito à vista (1x)' : `Crédito ${i + 1}x`])];
     const get = (plan, key) => key.startsWith('credit-') ? m.rates[plan].credit[key.slice(7)] : m.rates[plan][key];
-    return `<section class="panel g-pay"><h2>Maquininha e juros</h2><p class="muted">Confira no app da maquininha. Atualizado em: <b>${dateLabel(m.updatedAt)}</b>.</p>${m.configured ? '' : '<p class="negative"><b>Preencha com as taxas da sua maquininha.</b> Enquanto estiverem em zero, o sistema calcula as vendas sem taxa.</p>'}<form id="machine-form"><div class="field" style="max-width:340px"><label>Plano de recebimento que estou usando</label><select name="plan"><option value="now" ${m.plan === 'now' ? 'selected' : ''}>${esc(m.planNames.now)}</option><option value="d30" ${m.plan === 'd30' ? 'selected' : ''}>${esc(m.planNames.d30)}</option></select></div><div class="form-grid" style="max-width:700px;margin:10px 0"><div class="field"><label>Nome do plano 1</label><input name="planName-now" value="${esc(m.planNames.now)}"></div><div class="field"><label>Nome do plano 2</label><input name="planName-d30" value="${esc(m.planNames.d30)}"></div></div><div class="table-wrap"><table><thead><tr><th>Modalidade</th><th>${esc(m.planNames.now)} (%)</th><th>${esc(m.planNames.d30)} (%)</th></tr></thead><tbody>${rows.map(([key, label]) => `<tr><td>${label}</td><td>${rateInput(`now-${key}`, get('now', key))}</td><td>${rateInput(`d30-${key}`, get('d30', key))}</td></tr>`).join('')}</tbody></table></div><h3 style="margin-top:22px">Cobrança extra padrão (% sobre o preço)</h3><p class="muted">Seu acréscimo sobre a taxa. Padrão: 0.</p><div class="form-grid">${MODALITIES.map(item => `<div class="field"><label>${item.label}</label><input name="extra-${item.key}" type="number" min="0" step="0.01" value="${extra[item.key]}"></div>`).join('')}</div><div class="actions"><button class="primary">Salvar maquininha e juros</button></div></form></section>`;
+    const estTag = (plan, key) => key.startsWith('credit-') && App.pricing.isEstimated(plan, Number(key.slice(7))) ? ' <small class="muted">estimado</small>' : '';
+    return `<section class="panel g-pay"><h2>Maquininha e juros</h2><p class="muted">Confira no app da maquininha. Atualizado em: <b>${dateLabel(m.updatedAt)}</b>.</p><p class="muted">De 13x a 24x, as linhas "estimado" são calculadas sozinhas: a taxa de 12x mais, a cada parcela, a média entre o quanto a sua tabela sobe (de 2x a 12x) e a média do mercado (0,9 ponto). Acima de 24x o sistema continua a mesma conta. Digite um valor para usar o seu.</p>${m.configured ? '' : '<p class="negative"><b>Preencha com as taxas da sua maquininha.</b> Enquanto estiverem em zero, o sistema calcula as vendas sem taxa.</p>'}<form id="machine-form"><div class="field" style="max-width:340px"><label>Plano de recebimento que estou usando</label><select name="plan"><option value="now" ${m.plan === 'now' ? 'selected' : ''}>${esc(m.planNames.now)}</option><option value="d30" ${m.plan === 'd30' ? 'selected' : ''}>${esc(m.planNames.d30)}</option></select></div><div class="form-grid" style="max-width:700px;margin:10px 0"><div class="field"><label>Nome do plano 1</label><input name="planName-now" value="${esc(m.planNames.now)}"></div><div class="field"><label>Nome do plano 2</label><input name="planName-d30" value="${esc(m.planNames.d30)}"></div></div><div class="table-wrap"><table><thead><tr><th>Modalidade</th><th>${esc(m.planNames.now)} (%)</th><th>${esc(m.planNames.d30)} (%)</th></tr></thead><tbody>${rows.map(([key, label]) => `<tr><td>${label}</td><td>${rateInput(`now-${key}`, get('now', key))}${estTag('now', key)}</td><td>${rateInput(`d30-${key}`, get('d30', key))}${estTag('d30', key)}</td></tr>`).join('')}</tbody></table></div><h3 style="margin-top:22px">Cobrança extra padrão (% sobre o preço)</h3><p class="muted">Seu acréscimo sobre a taxa. Padrão: 0.</p><div class="form-grid">${MODALITIES.map(item => `<div class="field"><label>${item.label}</label><input name="extra-${item.key}" type="number" min="0" step="0.01" value="${extra[item.key]}"></div>`).join('')}</div><div class="actions"><button class="primary">Salvar maquininha e juros</button></div></form></section>`;
   }
 
   function dangerPanel() {
@@ -104,7 +106,8 @@
     byId('settings-form').onsubmit = event => {
       event.preventDefault();
       const form = new FormData(event.target);
-      data.settings.maxInstallments = Math.min(12, Math.max(1, Math.round(Number(form.get('maxInstallments'))) || 12));   // 1 a 12 (em branco = 12)
+      const maxN = Math.round(Number(form.get('maxInstallments'))) || 0;
+      data.settings.maxInstallments = maxN >= 1 ? maxN : null;   // SPECS 74: em branco = sem limite
       data.settings.dueDay = Number(form.get('dueDay'));
       data.settings.defaultMargin = Number(form.get('defaultMargin')) || 0;
       data.settings.defaultMinStock = Math.max(0, Math.round(Number(form.get('defaultMinStock')) || 0));
@@ -172,8 +175,15 @@
       for (const plan of ['now', 'd30']) {
         m.rates[plan].pix = number(form.get(`${plan}-pix`));
         m.rates[plan].debit = number(form.get(`${plan}-debit`));
-        for (let n = 1; n <= 12; n++) m.rates[plan].credit[n] = number(form.get(`${plan}-credit-${n}`));
+        const marked = new Set((m.estimated || {})[plan] || []);
+        for (let n = 1; n <= App.pricing.TABLE_MAX; n++) {
+          const typed = number(form.get(`${plan}-credit-${n}`));
+          if (marked.has(n) && typed !== null && typed !== m.rates[plan].credit[n]) marked.delete(n);   // mudou o estimado: vira valor seu (SPECS 74)
+          m.rates[plan].credit[n] = typed;
+        }
+        m.estimated = {...(m.estimated || {}), [plan]: [...marked]};
       }
+      App.pricing.fillEstimates();   // linhas "estimado" recalculadas com a tabela nova
       if (JSON.stringify([m.plan, m.rates]) !== before) m.updatedAt = today();
       for (const item of MODALITIES) data.settings.pricing.extra[item.key] = number(form.get(`extra-${item.key}`)) || 0;
       save();

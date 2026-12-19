@@ -87,7 +87,7 @@
       clients, products, sales, quotes: [quote, os], expenses: [], receipts: [], payables, fixedExpenses: [], suppliers: [{name: 'Distribuidora Exemplo', phone: '', notes: ''}],
       purchases: [purchase], reminders: [],
       settings: {
-        installmentInterest: 1.8, maxInstallments: 12, dueDay: 12, setupDone: true, onboardingCard: false, demo: true,
+        installmentInterest: 1.8, maxInstallments: null, dueDay: 12, setupDone: true, onboardingCard: false, demo: true,
         business: {name: 'Loja de Exemplo', cnpj: '00.000.000/0000-00', phone: '(00) 90000-0000', instagram: '@lojadeexemplo', warranty: '90 dias para serviços', logo: null, logoTop: null, logoPdf: null},
         isMei: true, useDefaultLogo: false,
         machine: {plan: 'now', updatedAt: today, configured: true,

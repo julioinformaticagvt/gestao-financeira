@@ -144,6 +144,7 @@
       const pay = block.read(), f = form.elements;
       const clientName = App.clientApi.resolve(f.client.value);
       if (!clientName) { alert('Escolha um cliente da lista ou cadastre o cliente novo.'); return null; }
+      if (!App.ui.manyInstallmentsOk(pay.installments)) return null;
       // (SPECS 67) o orçamento NÃO cadastra produto: o item novo fica só no orçamento e é cadastrado se ele virar venda
       const wanted = f.status.value;
       Object.assign(quote, {

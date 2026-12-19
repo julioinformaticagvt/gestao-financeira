@@ -1,6 +1,12 @@
 // "O que há de novo": lista de versões em linguagem simples, da mais nova para a mais antiga.
 // A cada versão aprovada, acrescente uma entrada AQUI (e em version.js, na tabela do CLAUDE.md e na etiqueta do Git).
 window.CHANGELOG = [
+  {version: '0.21.10', name: 'Parcelas sem limite', date: '18/12/2026', items: [
+    'Venda, orçamento, OS e venda avulsa aceitam qualquer número de parcelas (acima de 60 o sistema pergunta antes de salvar).',
+    'Configurações → Maquininha e juros: tabela até 24x. De 13x a 24x as taxas vêm preenchidas e marcadas "estimado" (taxa de 12x + a média entre o quanto a sua tabela sobe e o mercado, 0,9 ponto por parcela); digite para usar o seu valor.',
+    'Acima de 24x o sistema continua a mesma conta sozinho; o juros do carnê acima de 12x sai dessa tabela.',
+    'Crédito acima de 12x mostra o aviso para conferir se a maquininha parcela tanto.'
+  ]},
   {version: '0.21.9', name: 'Ficha da venda', date: '17/12/2026', items: [
     'Vendas: a coluna Forma mostra a condição completa (ex.: "Carnê · 10x de R$ 150,00 · entrada R$ 200,00").',
     'Botão "Ver" em cada venda (em Vendas e nas Compras da tela do cliente): itens, condição, parcelas com a situação de cada uma, pagamentos (com Desfazer e Refazer) e custo, taxa e lucro.',

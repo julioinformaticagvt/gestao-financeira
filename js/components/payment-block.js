@@ -34,7 +34,7 @@
     },
     payment(options = {}) {
       return `<div class="field"><label>Forma de pagamento</label><select name="modality">${P.MODALITIES.map(m => `<option value="${m.key}">${m.label}</option>`).join('')}</select></div>
-        <div class="field" data-show="credit,carne"><label>Parcelas</label><input name="installments" type="number" min="1" max="12" value="1"></div>
+        <div class="field" data-show="credit,carne"><label>Parcelas</label><input name="installments" type="number" min="1" value="1"></div>
         <div class="field" data-show="credit,carne"><label>Parcela combinada (R$) <small>opcional · o sistema calcula os juros</small></label><input name="parcelTarget" type="number" min="0" step="0.01"></div>
         <div class="field" data-show="pix"><label>Conta que recebeu</label><select name="account"><option value="PJ">Conta PJ (da empresa)</option><option value="PF">Conta PF (pessoal)</option></select></div>
         <div class="field" data-show="carne"><label>Entrada (R$)</label><input name="entry" type="number" min="0" step="0.01" value="0"></div>
@@ -137,7 +137,7 @@
       const cost = P.round2(items.reduce((total, item) => total + item.cost, 0));
       const modality = f.get('modality');
       const meta = P.modality(modality);
-      const installments = meta.installments ? Math.min(12, Math.max(1, Math.round(num(f.get('installments')) || 1))) : 1;
+      const installments = meta.installments ? Math.max(1, Math.round(num(f.get('installments')) || 1)) : 1;
       const needsFee = modality === 'debit' || modality === 'credit';
       const feeRate = needsFee ? num(f.get('feeRate')) : modality === 'pix' ? (P.machineRate('pix', 1) ?? 0) : 0;
       // SPECS 47: por padrão EU pago a taxa (o cliente paga o preço; a taxa sai do meu lucro). Marcando "Repassar", o cliente paga os juros.
@@ -189,7 +189,8 @@
       // carnê com entrada: a parcela é (total − entrada) ÷ N, igual a "Parcelas do carnê" logo abaixo (SPECS 49)
       const parcel = x => r.modality === 'carne' && r.entry > 0 ? P.round2(Math.max(0, x.total - r.entry) / n) : x.installment;
       const row = (label, x, y, strong) => `<tr class="${strong ? 'strong' : ''}"><td>${label}</td><td>${x}</td><td>${y}</td></tr>`;
-      document.getElementById('pay-compare').innerHTML = `${missingFee ? '<p class="negative">Falta a taxa da maquininha desta forma. Digite em "Taxa da maquininha (%)" (ou preencha a tabela em Configurações).</p>' : ''}${r.noInterest ? `<p class="no-interest-note">Sem juros: o cliente paga ${money(b.total)}${n > 1 ? ` em ${n}x de ${money(parcel(b))}` : ''}. Taxa que você paga: <b>${money(b.fee)}</b>.</p>` : ''}<table><thead><tr><th></th><th>Só a taxa da maquininha</th><th>Com cobrança extra</th></tr></thead><tbody>${row('Juros total', pct(a.totalRate), pct(b.totalRate))}${row('Total cobrado do cliente', money(a.total), money(b.total), true)}${n > 1 ? row(`Parcela (${n}x)`, money(parcel(a)), money(parcel(b))) : ''}${row('Taxa paga à maquininha', money(a.fee), money(b.fee))}${row('Você recebe', money(a.net), money(b.net))}${row('Custo (compra)', money(r.cost), money(r.cost))}${row('Lucro líquido', money(a.profit), money(b.profit), true)}</tbody></table><p class="muted formula">Você recebe = total − taxa. Lucro = você recebe − compra.</p>`;
+      const creditNote = r.modality === 'credit' && n > 12 ? `<p class="muted">Confira se a sua maquininha parcela em ${n}x; a taxa acima de 12x é estimada.</p>` : '';   // SPECS 74
+      document.getElementById('pay-compare').innerHTML = `${creditNote}${missingFee ? '<p class="negative">Falta a taxa da maquininha desta forma. Digite em "Taxa da maquininha (%)" (ou preencha a tabela em Configurações).</p>' : ''}${r.noInterest ? `<p class="no-interest-note">Sem juros: o cliente paga ${money(b.total)}${n > 1 ? ` em ${n}x de ${money(parcel(b))}` : ''}. Taxa que você paga: <b>${money(b.fee)}</b>.</p>` : ''}<table><thead><tr><th></th><th>Só a taxa da maquininha</th><th>Com cobrança extra</th></tr></thead><tbody>${row('Juros total', pct(a.totalRate), pct(b.totalRate))}${row('Total cobrado do cliente', money(a.total), money(b.total), true)}${n > 1 ? row(`Parcela (${n}x)`, money(parcel(a)), money(parcel(b))) : ''}${row('Taxa paga à maquininha', money(a.fee), money(b.fee))}${row('Você recebe', money(a.net), money(b.net))}${row('Custo (compra)', money(r.cost), money(r.cost))}${row('Lucro líquido', money(a.profit), money(b.profit), true)}</tbody></table><p class="muted formula">Você recebe = total − taxa. Lucro = você recebe − compra.</p>`;
 
       // Carnê: prévia das parcelas e das datas de vencimento.
       const box = document.getElementById('pay-schedule');
@@ -220,7 +221,7 @@
     let dues = [], dueRows = 0;
     const duesBox = form.querySelector('#extra-dues');
     const saveDues = () => { const copy = dues.slice(); while (copy.length && !copy[copy.length - 1]) copy.pop(); el('extraDues').value = copy.join(','); };
-    const countInstallments = () => (el('modality').value === 'carne' ? Math.min(12, Math.max(1, Math.round(num(el('installments').value) || 1))) : 1);
+    const countInstallments = () => (el('modality').value === 'carne' ? Math.max(1, Math.round(num(el('installments').value) || 1)) : 1);
     function renderDues() {
       if (!duesBox) return;
       const n = countInstallments(), first = el('firstDue').value;
